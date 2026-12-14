@@ -12,6 +12,51 @@ backdrop?.addEventListener('click', () => {
     backdrop.classList.remove('show');
 });
 
+// ── SIDEBAR: RECOLHER/EXPANDIR SEÇÕES ─────────
+// Cada título de seção (Gestão, Financeiro...) ganha uma seta que recolhe os itens.
+// O estado fica salvo no navegador; a seção da página atual sempre abre.
+(function () {
+    const CHAVE = 'sidebar-secoes-recolhidas';
+    let recolhidas;
+    try { recolhidas = JSON.parse(localStorage.getItem(CHAVE) || '[]'); } catch { recolhidas = []; }
+    if (!Array.isArray(recolhidas)) recolhidas = [];
+
+    document.querySelectorAll('.sidebar-nav .nav-group').forEach((grupo, i) => {
+        const rotulo = grupo.querySelector(':scope > .nav-group-label');
+        if (!rotulo) return;
+        const itens = document.createElement('div');
+        itens.className = 'nav-group-items';
+        itens.id = 'nav-group-items-' + i;
+        [...grupo.children].filter(el => el !== rotulo).forEach(el => itens.appendChild(el));
+        if (!itens.children.length) return;
+        grupo.appendChild(itens);
+
+        const nome = rotulo.textContent.trim();
+        const botao = document.createElement('button');
+        botao.type = 'button';
+        botao.className = 'nav-group-label nav-group-toggle';
+        botao.setAttribute('aria-controls', itens.id);
+        botao.innerHTML = '<span></span><i class="bi bi-chevron-down nav-group-seta" aria-hidden="true"></i>';
+        botao.firstChild.textContent = nome;
+        rotulo.replaceWith(botao);
+
+        const definir = (recolher) => {
+            grupo.classList.toggle('recolhido', recolher);
+            botao.setAttribute('aria-expanded', String(!recolher));
+            botao.title = recolher ? 'Mostrar itens de ' + nome : 'Recolher ' + nome;
+        };
+        definir(recolhidas.includes(nome) && !itens.querySelector('.active'));
+
+        botao.addEventListener('click', () => {
+            const recolher = !grupo.classList.contains('recolhido');
+            definir(recolher);
+            recolhidas = recolhidas.filter(n => n !== nome);
+            if (recolher) recolhidas.push(nome);
+            try { localStorage.setItem(CHAVE, JSON.stringify(recolhidas)); } catch { }
+        });
+    });
+})();
+
 // ── TOAST ──────────────────────────────────────
 // Sucesso some sozinho; erro fica até o usuário fechar
 document.querySelectorAll('.toast-notification').forEach(toast => {
