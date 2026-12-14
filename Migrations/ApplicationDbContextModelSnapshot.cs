@@ -241,6 +241,76 @@ namespace AgenciaOS.Migrations
                     b.ToTable("Assinaturas");
                 });
 
+            modelBuilder.Entity("AgenciaOS.Models.Chamado", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AgenciaId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("AtualizadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AutorId")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CriadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ImagemChave")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ImagemMime")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("ImagemNome")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<long?>("ImagemTamanho")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Resposta")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("Situacao")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Titulo")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgenciaId");
+
+                    b.HasIndex("AutorId");
+
+                    b.HasIndex("Status", "CriadoEm");
+
+                    b.ToTable("Chamados");
+                });
+
             modelBuilder.Entity("AgenciaOS.Models.Cliente", b =>
                 {
                     b.Property<int>("Id")
@@ -2035,6 +2105,22 @@ namespace AgenciaOS.Migrations
                         .IsRequired();
 
                     b.Navigation("Plano");
+                });
+
+            modelBuilder.Entity("AgenciaOS.Models.Chamado", b =>
+                {
+                    b.HasOne("AgenciaOS.Models.Agencia", null)
+                        .WithMany()
+                        .HasForeignKey("AgenciaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AgenciaOS.Models.Usuario", "Autor")
+                        .WithMany()
+                        .HasForeignKey("AutorId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Autor");
                 });
 
             modelBuilder.Entity("AgenciaOS.Models.Cliente", b =>

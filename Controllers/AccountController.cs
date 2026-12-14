@@ -25,6 +25,7 @@ public class AccountController(
 
     // ── Login ────────────────────────────────────────────────────────────
     [HttpGet]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)] // "Voltar" não reaproveita um token antigo
     public IActionResult Login(string? returnUrl = null)
     {
         if (User.Identity?.IsAuthenticated == true)
@@ -35,10 +36,19 @@ public class AccountController(
     }
 
     [HttpPost]
-    [ValidateAntiForgeryToken]
+    [IgnoreAntiforgeryToken] // validado abaixo: token vencido vira mensagem amigável em vez de erro 400
     [EnableRateLimiting(RateLimitingContas.Login)]
     public async Task<IActionResult> Login(LoginViewModel model, string? returnUrl = null)
     {
+        // Acontece ao usar "Voltar" depois de sair, ou ao entrar com outra conta em outra aba:
+        // o token do formulário pertence à sessão anterior. Nada é processado; a página é recarregada.
+        var antiforgery = HttpContext.RequestServices.GetRequiredService<Microsoft.AspNetCore.Antiforgery.IAntiforgery>();
+        if (!await antiforgery.IsRequestValidAsync(HttpContext))
+        {
+            TempData["Erro"] = "A página de login expirou ou sua sessão mudou em outra aba. Entre novamente.";
+            return RedirectToAction(nameof(Login), new { returnUrl = Url.IsLocalUrl(returnUrl) ? returnUrl : null });
+        }
+
         if (!ModelState.IsValid) return View(model);
 
         var user = await userManager.FindByEmailAsync(model.Email);

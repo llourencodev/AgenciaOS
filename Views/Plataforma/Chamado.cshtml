@@ -1,0 +1,53 @@
+@model Chamado
+@{
+    Layout = "_LayoutPlataforma";
+    ViewData["Title"] = $"Chamado #{Model.Id}";
+    var agencia = ViewData["Agencia"] as Agencia;
+}
+<div class="d-flex justify-content-between align-items-start mb-3">
+    <div>
+        <h1 class="h3 fw-bold mb-1"><i class="bi @Model.Tipo.Icone() me-1"></i>@Model.Titulo</h1>
+        <div class="text-muted small">
+            #@Model.Id · @Model.Tipo.Nome() · aberto em @Model.CriadoEm.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+            por @(Model.Autor?.NomeCompleto ?? "usuário removido")@(Model.Autor?.Email != null ? $" ({Model.Autor.Email})" : "")
+            · agência <a asp-action="Agencia" asp-route-id="@Model.AgenciaId">@(agencia?.NomeExibicao ?? Model.AgenciaId.ToString())</a>
+        </div>
+    </div>
+    <a asp-action="Chamados" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left"></i> Voltar</a>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-8">
+        <div class="card mb-4">
+            <div class="card-body">
+                <div class="text-muted small mb-2">Situação</div>
+                <div style="white-space:pre-wrap;">@Model.Situacao</div>
+            </div>
+        </div>
+        @if (Model.TemImagem)
+        {
+            <div class="card">
+                <div class="card-body">
+                    <div class="text-muted small mb-2">Imagem · @Model.ImagemNome</div>
+                    <a href="@Url.Action("ChamadoImagem", new { id = Model.Id })" target="_blank" rel="noopener">
+                        <img src="@Url.Action("ChamadoImagem", new { id = Model.Id })" alt="@Model.ImagemNome" class="img-fluid rounded border" style="max-height:560px;" />
+                    </a>
+                </div>
+            </div>
+        }
+    </div>
+    <div class="col-lg-4">
+        <form asp-action="AtualizarChamado" asp-route-id="@Model.Id" method="post" class="card">
+            <div class="card-body">
+                <label class="form-label fw-semibold">Status</label>
+                <select name="status" class="form-select mb-3">
+                    @foreach (var s in Enum.GetValues<StatusChamado>()) { <option value="@s" selected="@(Model.Status == s)">@s.Nome()</option> }
+                </select>
+                <label class="form-label fw-semibold">Resposta para o cliente <span class="text-muted fw-normal">(opcional)</span></label>
+                <textarea name="resposta" class="form-control mb-3" rows="6" maxlength="4000" placeholder="Ex.: Obrigado pela sugestão! Entrou na próxima versão.">@Model.Resposta</textarea>
+                <button class="btn btn-primary w-100"><i class="bi bi-check2"></i> Salvar e avisar</button>
+                @if (Model.AtualizadoEm is DateTime at) { <div class="text-muted small mt-2">Última atualização em @at.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</div> }
+            </div>
+        </form>
+    </div>
+</div>

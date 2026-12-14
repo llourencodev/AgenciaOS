@@ -20,7 +20,9 @@ namespace AgenciaOS.Controllers;
 public class PlataformaController(ApplicationDbContext db, UserManager<Usuario> userManager, TenantContext tenant,
     MetricasPlataformaService metricas, AuditoriaService auditoria, ConfiguracaoPlataformaService configuracao,
     PrivacidadeService privacidade, CobrancaService cobranca,
-    Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckService saude) : Controller
+    Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckService saude,
+    AgenciaOS.Services.Suporte.SuporteService suporte, AgenciaOS.Services.Armazenamento.ServicoArquivos arquivos,
+    AgenciaOS.Services.Armazenamento.ArmazenamentoOptions opcoesArmazenamento, ILogger<PlataformaController> logger) : Controller
 {
     /// <summary>Somente SuperAdmin chega aqui ([Authorize]); o painel lê e administra todas as agências.</summary>
     public override void OnActionExecuting(Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext context)
@@ -378,5 +380,59 @@ public class PlataformaController(ApplicationDbContext db, UserManager<Usuario> 
             .ToArray()).ToLowerInvariant();
         var slug = Regex.Replace(normalizado, "[^a-z0-9]+", "-").Trim('-');
         return slug.Length > 60 ? slug[..60].Trim('-') : slug;
+    }
+
+    // ── Suporte: chamados abertos pelas agências ─────────────────────────
+    public record ListaChamados(List<Chamado> Chamados, Dictionary<int, string> Agencias, StatusChamado? Status, TipoChamado? Tipo, int? AgenciaId,
+        Dictionary<StatusChamado, int> Contagem);
+
+    public async Task<IActionResult> Chamados(StatusChamado? status, TipoChamado? tipo, int? agenciaId, CancellationToken ct)
+    {
+        var q = db.Chamados.Include(c => c.Autor).AsQueryable();
+        if (status.HasValue) q = q.Where(c => c.Status == status);
+        if (tipo.HasValue) q = q.Where(c => c.Tipo == tipo);
+        if (agenciaId.HasValue) q = q.Where(c => c.AgenciaId == agenciaId);
+
+        var contagem = await db.Chamados.GroupBy(c => c.Status).Select(g => new { g.Key, Qtd = g.Count() }).ToListAsync(ct);
+        return View(new ListaChamados(
+            await q.OrderBy(c => c.Status == StatusChamado.Concluido).ThenByDescending(c => c.CriadoEm).Take(300).ToListAsync(ct),
+            await db.Agencias.OrderBy(a => a.Nome).ToDictionaryAsync(a => a.Id, a => a.NomeExibicao, ct),
+            status, tipo, agenciaId,
+            contagem.ToDictionary(x => x.Key, x => x.Qtd)));
+    }
+
+    public async Task<IActionResult> Chamado(int id, CancellationToken ct)
+    {
+        var c = await db.Chamados.Include(x => x.Autor).FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (c == null) return NotFound();
+        ViewData["Agencia"] = await db.Agencias.Where(a => a.Id == c.AgenciaId).Select(a => a).FirstOrDefaultAsync(ct);
+        return View(c);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> AtualizarChamado(int id, StatusChamado status, string? resposta, CancellationToken ct)
+    {
+        var c = await db.Chamados.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (c == null) return NotFound();
+        if (!Enum.IsDefined(status)) { TempData["Erro"] = "Status inválido."; return RedirectToAction(nameof(Chamado), new { id }); }
+
+        var anterior = c.Status;
+        if (await suporte.AtualizarAsync(c, status, resposta, ct))
+        {
+            await auditoria.RegistrarAsync("plataforma.atualizar-chamado", c.AgenciaId, "Chamado", id.ToString(),
+                new { de = anterior.ToString(), para = status.ToString() }, ct);
+            TempData["Sucesso"] = "Chamado atualizado. Quem abriu foi avisado no sistema.";
+        }
+        else TempData["Sucesso"] = "Nada mudou.";
+        return RedirectToAction(nameof(Chamado), new { id });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> ChamadoImagem(int id, CancellationToken ct)
+    {
+        var c = await db.Chamados.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (c?.ImagemChave == null) return NotFound();
+        return await SuporteController.EntregarImagemAsync(this, c, arquivos, opcoesArmazenamento, logger, ct);
     }
 }

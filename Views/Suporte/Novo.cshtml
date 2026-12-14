@@ -1,0 +1,84 @@
+@model Chamado
+@{
+    ViewData["Title"] = "Novo chamado";
+}
+
+<div class="page-header">
+    <div>
+        <h1>Novo chamado</h1>
+        <p>Quanto mais detalhes, mais rápido conseguimos ajudar.</p>
+    </div>
+    <a asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
+</div>
+
+<form asp-action="Novo" method="post" enctype="multipart/form-data">
+    @Html.AntiForgeryToken()
+    <div asp-validation-summary="All" class="alert alert-danger mb-3" role="alert" style="@(ViewData.ModelState.IsValid ? "display:none" : null)"></div>
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="card">
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label">Tipo *</label>
+                        <div class="d-flex flex-wrap gap-2">
+                            @foreach (var t in Enum.GetValues<TipoChamado>())
+                            {
+                                <input type="radio" class="btn-check" name="Tipo" id="tipo-@t" value="@t" autocomplete="off" checked="@(Model.Tipo == t)" />
+                                <label class="btn btn-outline-primary" for="tipo-@t"><i class="bi @t.Icone() me-1"></i>@t.Nome()</label>
+                            }
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label asp-for="Titulo" class="form-label">Título *</label>
+                        <input asp-for="Titulo" class="form-control" maxlength="150" required placeholder="Ex.: Filtrar tarefas por responsável" />
+                        <span asp-validation-for="Titulo" class="text-danger small"></span>
+                    </div>
+                    <div class="mb-0">
+                        <label asp-for="Situacao" class="form-label">Situação *</label>
+                        <textarea asp-for="Situacao" class="form-control" rows="8" maxlength="4000" required
+                                  placeholder="Descreva o que aconteceu ou o que gostaria que fosse melhorado. Se for um erro, conte em qual tela e o que você fez antes."></textarea>
+                        <span asp-validation-for="Situacao" class="text-danger small"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card">
+                <div class="card-header"><span class="card-title">Imagem (opcional)</span></div>
+                <div class="card-body">
+                    <input type="file" name="imagem" id="imagem" class="form-control" accept=".png,.jpg,.jpeg,.webp,.gif,image/png,image/jpeg,image/webp,image/gif" />
+                    <div class="form-text">Um print da tela ajuda bastante. PNG, JPG, WEBP ou GIF, até 5 MB.</div>
+                    <img id="previa" alt="Prévia da imagem" class="img-fluid rounded border mt-3 d-none" />
+                    <div id="erroImagem" class="text-danger small mt-2 d-none"></div>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary w-100 mt-3 py-2"><i class="bi bi-send me-1"></i> Enviar chamado</button>
+        </div>
+    </div>
+</form>
+
+@section Scripts {
+    <script>
+        (function () {
+            const input = document.getElementById('imagem');
+            const previa = document.getElementById('previa');
+            const erro = document.getElementById('erroImagem');
+            const max = 5 * 1024 * 1024;
+            input.addEventListener('change', function () {
+                erro.classList.add('d-none');
+                previa.classList.add('d-none');
+                const f = input.files && input.files[0];
+                if (!f) return;
+                if (f.size > max) {
+                    erro.textContent = 'A imagem passa de 5 MB. Escolha uma menor.';
+                    erro.classList.remove('d-none');
+                    input.value = '';
+                    return;
+                }
+                if (!/^image\/(png|jpeg|webp|gif)$/.test(f.type)) return;
+                previa.src = URL.createObjectURL(f);
+                previa.classList.remove('d-none');
+            });
+        })();
+    </script>
+}

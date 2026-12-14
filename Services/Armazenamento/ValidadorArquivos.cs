@@ -51,6 +51,8 @@ public class ValidadorArquivos(ArmazenamentoOptions opt)
     };
 
     public static readonly string[] ExtensoesImagemMarca = [".png", ".jpg", ".jpeg", ".webp"];
+    /// <summary>Prints anexados aos chamados de suporte (SVG fica de fora: pode conter script).</summary>
+    public static readonly string[] ExtensoesImagemSuporte = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
 
     public long TamanhoMaximo => opt.TamanhoMaximoBytes;
 

@@ -94,6 +94,8 @@ public class PrivacidadeService(
                 .OrderByDescending(n => n.CriadoEm).Select(n => new { n.Titulo, n.Mensagem, n.CriadoEm, n.Lida }).ToListAsync(ct),
             solicitacoesPrivacidade = await db.SolicitacoesPrivacidade.AsNoTracking().Where(s => s.UsuarioId == usuarioId)
                 .Select(s => new { s.Protocolo, s.Tipo, s.Status, s.CriadaEm, s.ConcluidaEm }).ToListAsync(ct),
+            chamadosSuporte = await db.Chamados.IgnoreQueryFilters().AsNoTracking().Where(c => c.AutorId == usuarioId)
+                .OrderByDescending(c => c.CriadoEm).Select(c => new { c.Id, c.Titulo, c.Situacao, c.Tipo, c.Status, c.Resposta, c.CriadoEm }).ToListAsync(ct),
             clienteVinculado = await db.Clientes.IgnoreQueryFilters().AsNoTracking().Where(c => c.UsuarioClienteId == usuarioId)
                 .Select(c => new { c.Id, c.NomeEmpresa, c.Responsavel, c.Email, c.Telefone }).FirstOrDefaultAsync(ct)
         };
@@ -126,6 +128,8 @@ public class PrivacidadeService(
             ["financeiro.json"] = await db.Financeiros.AsNoTracking().ToListAsync(ct),
             ["contratos.json"] = await db.Contratos.AsNoTracking().ToListAsync(ct),
             ["datas-comemorativas.json"] = await db.DatasComemorativas.AsNoTracking().ToListAsync(ct),
+            ["suporte-chamados.json"] = await db.Chamados.AsNoTracking()
+                .Select(c => new { c.Id, c.Titulo, c.Situacao, c.Tipo, c.Status, c.Resposta, c.AutorId, TemImagem = c.ImagemChave != null, c.CriadoEm, c.AtualizadoEm }).ToListAsync(ct),
             ["arquivos.json"] = await db.Arquivos.AsNoTracking()
                 .Select(a => new { a.Id, a.ClienteId, a.NomeOriginal, a.TipoMime, a.TamanhoBytes, a.Categoria, a.MesReferencia, a.HashSha256, a.CriadoEm,
                     Download = $"/Arquivos/Baixar/{a.Id}" }).ToListAsync(ct),

@@ -1,0 +1,60 @@
+@model Chamado
+@{
+    ViewData["Title"] = $"Chamado #{Model.Id}";
+}
+
+<div class="page-header">
+    <div>
+        <h1><i class="bi @Model.Tipo.Icone() me-2 text-primary"></i>@Model.Titulo</h1>
+        <p>Chamado #@Model.Id · @Model.Tipo.Nome() · aberto em @Model.CriadoEm.ToLocalTime().ToString("dd/MM/yyyy HH:mm")@(Model.Autor != null ? $" por {Model.Autor.NomeCompleto}" : "")</p>
+    </div>
+    <a asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-8">
+        <div class="card mb-4">
+            <div class="card-header"><span class="card-title">Situação</span></div>
+            <div class="card-body" style="white-space:pre-wrap;">@Model.Situacao</div>
+        </div>
+        @if (Model.TemImagem)
+        {
+            <div class="card mb-4">
+                <div class="card-header"><span class="card-title">Imagem</span></div>
+                <div class="card-body">
+                    <a href="@Url.Action("Imagem", new { id = Model.Id })" target="_blank" rel="noopener">
+                        <img src="@Url.Action("Imagem", new { id = Model.Id })" alt="@Model.ImagemNome" class="img-fluid rounded border" style="max-height:520px;" />
+                    </a>
+                </div>
+            </div>
+        }
+        @if (!string.IsNullOrEmpty(Model.Resposta))
+        {
+            <div class="card" style="border-left:3px solid #6366f1;">
+                <div class="card-header"><span class="card-title"><i class="bi bi-chat-left-text-fill me-1 text-primary"></i>Resposta da equipe Midia+</span></div>
+                <div class="card-body" style="white-space:pre-wrap;">@Model.Resposta</div>
+            </div>
+        }
+    </div>
+    <div class="col-lg-4">
+        <div class="card">
+            <div class="card-body">
+                <div class="text-muted small mb-1">Status</div>
+                <span class="badge fs-6" style="background:@Model.Status.Cor();color:#fff;">@Model.Status.Nome()</span>
+                @if (Model.AtualizadoEm is DateTime at)
+                {
+                    <div class="text-muted small mt-2">Atualizado em @at.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</div>
+                }
+                <hr />
+                <div class="text-muted small">
+                    @switch (Model.Status)
+                    {
+                        case StatusChamado.Aberto: <span>Recebemos o seu chamado. Em breve a equipe vai analisá-lo.</span> break;
+                        case StatusChamado.EmAnalise: <span>A equipe está analisando o seu chamado.</span> break;
+                        default: <span>Chamado concluído. Obrigado por ajudar a melhorar o Midia+!</span> break;
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

@@ -164,6 +164,7 @@ builder.Services.AddScoped<AcessoService>();
 builder.Services.AddScoped<AcessoAbas>();
 
 builder.Services.AddScoped<NotificacaoService>();
+builder.Services.AddScoped<AgenciaOS.Services.Suporte.SuporteService>();
 builder.Services.AddCentralMarketing(builder.Configuration);
 builder.Services.AddArmazenamento(builder.Configuration, builder.Environment);
 builder.Services.AddCobranca(builder.Configuration, builder.Environment);

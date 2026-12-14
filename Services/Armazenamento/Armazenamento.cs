@@ -63,6 +63,13 @@ public static class ChavesArmazenamento
         return $"agencies/{agenciaId}/clients/{clienteId}/{d:yyyy}/{d:MM}/{Guid.NewGuid():N}{extensao.ToLowerInvariant()}";
     }
 
+    /// <summary>agencies/{agenciaId}/support/{yyyy}/{MM}/{guid}{ext}</summary>
+    public static string Suporte(int agenciaId, string extensao, DateTime? data = null)
+    {
+        var d = data ?? DateTime.UtcNow;
+        return $"agencies/{agenciaId}/support/{d:yyyy}/{d:MM}/{Guid.NewGuid():N}{extensao.ToLowerInvariant()}";
+    }
+
     /// <summary>agencies/{agenciaId}/brand/{nome}</summary>
     public static string Marca(int agenciaId, string nome) => $"agencies/{agenciaId}/brand/{nome}";
 

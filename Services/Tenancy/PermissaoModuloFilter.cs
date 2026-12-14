@@ -97,7 +97,7 @@ public class PermissaoModuloFilter(TenantContext tenant, AcessoAbas acessoAbas, 
         await next();
     }
 
-    private static readonly HashSet<string> LiberadoQuandoBloqueado = new(StringComparer.OrdinalIgnoreCase) { "Assinatura" };
+    private static readonly HashSet<string> LiberadoQuandoBloqueado = new(StringComparer.OrdinalIgnoreCase) { "Assinatura", "Suporte" };
 }
 
 /// <summary>A guarda do DbContext barrou uma referência/gravação em outra agência: responde 403 em vez de erro 500.</summary>

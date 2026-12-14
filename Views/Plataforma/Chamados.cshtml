@@ -1,0 +1,62 @@
+@model AgenciaOS.Controllers.PlataformaController.ListaChamados
+@{
+    Layout = "_LayoutPlataforma";
+    ViewData["Title"] = "Suporte";
+}
+<h1 class="h3 fw-bold mb-3">Suporte <span class="text-muted fs-6 fw-normal">chamados das agências</span></h1>
+
+<div class="row g-3 mb-3">
+    @foreach (var s in Enum.GetValues<StatusChamado>())
+    {
+        <div class="col-sm-4">
+            <a class="card text-decoration-none text-reset" asp-action="Chamados" asp-route-status="@s">
+                <div class="card-body py-3" style="border-left:4px solid @s.Cor();border-radius:12px;">
+                    <div class="text-muted small">@s.Nome()</div>
+                    <div class="fs-4 fw-bold">@(Model.Contagem.GetValueOrDefault(s))</div>
+                </div>
+            </a>
+        </div>
+    }
+</div>
+
+<form method="get" class="d-flex flex-wrap gap-2 mb-3">
+    <select name="status" class="form-select" style="width:170px;">
+        <option value="">Todos os status</option>
+        @foreach (var s in Enum.GetValues<StatusChamado>()) { <option value="@s" selected="@(Model.Status == s)">@s.Nome()</option> }
+    </select>
+    <select name="tipo" class="form-select" style="width:150px;">
+        <option value="">Todos os tipos</option>
+        @foreach (var t in Enum.GetValues<TipoChamado>()) { <option value="@t" selected="@(Model.Tipo == t)">@t.Nome()</option> }
+    </select>
+    <select name="agenciaId" class="form-select" style="width:220px;">
+        <option value="">Todas as agências</option>
+        @foreach (var a in Model.Agencias) { <option value="@a.Key" selected="@(Model.AgenciaId == a.Key)">@a.Value</option> }
+    </select>
+    <button class="btn btn-outline-secondary">Filtrar</button>
+</form>
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead><tr><th>#</th><th>Título</th><th>Tipo</th><th>Agência</th><th>Aberto por</th><th>Aberto em</th><th>Status</th></tr></thead>
+            <tbody>
+                @foreach (var c in Model.Chamados)
+                {
+                    <tr>
+                        <td class="text-muted">#@c.Id</td>
+                        <td class="fw-semibold">
+                            <a asp-action="Chamado" asp-route-id="@c.Id">@c.Titulo</a>
+                            @if (c.TemImagem) { <i class="bi bi-image text-muted ms-1" title="Com imagem"></i> }
+                        </td>
+                        <td class="small"><i class="bi @c.Tipo.Icone() me-1 text-muted"></i>@c.Tipo.Nome()</td>
+                        <td class="small"><a asp-action="Agencia" asp-route-id="@c.AgenciaId">@(Model.Agencias.GetValueOrDefault(c.AgenciaId) ?? c.AgenciaId.ToString())</a></td>
+                        <td class="small">@(c.Autor?.NomeCompleto ?? "—")</td>
+                        <td class="small text-nowrap text-muted">@c.CriadoEm.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                        <td><span class="badge" style="background:@c.Status.Cor();">@c.Status.Nome()</span></td>
+                    </tr>
+                }
+                @if (Model.Chamados.Count == 0) { <tr><td colspan="7" class="text-center text-muted py-3">Nenhum chamado.</td></tr> }
+            </tbody>
+        </table>
+    </div>
+</div>

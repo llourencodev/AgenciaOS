@@ -1,0 +1,76 @@
+@model List<Chamado>
+@{
+    ViewData["Title"] = "Suporte";
+    var status = ViewData["Status"] as StatusChamado?;
+    var veTodos = ViewData["VeTodos"] as bool? == true;
+}
+
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-life-preserver me-2 text-primary"></i>Suporte</h1>
+        <p>Sugira melhorias, relate erros ou tire dúvidas com a equipe Midia+.@(veTodos ? " Você vê os chamados de toda a agência." : "")</p>
+    </div>
+    <a asp-action="Novo" class="btn btn-primary px-4">
+        <i class="bi bi-plus-lg me-1"></i> Novo chamado
+    </a>
+</div>
+
+<div class="filter-bar mb-4">
+    <form method="get" class="d-flex gap-2 flex-wrap">
+        <select name="status" class="form-select form-select-sm" style="width:180px;" onchange="this.form.submit()">
+            <option value="">Todos os status</option>
+            @foreach (var s in Enum.GetValues<StatusChamado>())
+            {
+                <option value="@s" selected="@(status == s)">@s.Nome()</option>
+            }
+        </select>
+    </form>
+</div>
+
+@if (Model.Any())
+{
+    <div class="card">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th style="width:70px;">#</th>
+                        <th>Título</th>
+                        <th>Tipo</th>
+                        @if (veTodos) { <th>Aberto por</th> }
+                        <th>Aberto em</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var c in Model)
+                    {
+                        <tr style="cursor:pointer;" onclick="location.href='@Url.Action("Detalhes", new { id = c.Id })'">
+                            <td class="text-muted">#@c.Id</td>
+                            <td class="fw-600">
+                                <a asp-action="Detalhes" asp-route-id="@c.Id" class="text-reset text-decoration-none">@c.Titulo</a>
+                                @if (c.TemImagem) { <i class="bi bi-image text-muted ms-1" title="Com imagem"></i> }
+                                @if (!string.IsNullOrEmpty(c.Resposta)) { <i class="bi bi-chat-left-text-fill text-primary ms-1" title="Respondido"></i> }
+                            </td>
+                            <td><i class="bi @c.Tipo.Icone() me-1 text-muted"></i>@c.Tipo.Nome()</td>
+                            @if (veTodos) { <td class="small">@(c.Autor?.NomeCompleto ?? "—")</td> }
+                            <td class="small text-muted text-nowrap">@c.CriadoEm.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                            <td><span class="badge" style="background:@c.Status.Cor();color:#fff;">@c.Status.Nome()</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+else
+{
+    <div class="card">
+        <div class="card-body text-center py-5">
+            <i class="bi bi-life-preserver fs-1 text-muted d-block mb-3"></i>
+            <h5 class="fw-700">Nenhum chamado @(status.HasValue ? "com esse status" : "ainda")</h5>
+            <p class="text-muted mb-4">Tem uma ideia para melhorar o sistema ou encontrou algum problema? Conte para a gente.</p>
+            <a asp-action="Novo" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i> Abrir chamado</a>
+        </div>
+    </div>
+}

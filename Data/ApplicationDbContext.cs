@@ -41,6 +41,7 @@ public partial class ApplicationDbContext : IdentityDbContext<Usuario>, IDataPro
     public DbSet<Notificacao> Notificacoes => Set<Notificacao>();
     public DbSet<DataComemorativa> DatasComemorativas => Set<DataComemorativa>();
     public DbSet<Contrato> Contratos => Set<Contrato>();
+    public DbSet<Chamado> Chamados => Set<Chamado>();
     public DbSet<Configuracao> Configuracoes => Set<Configuracao>();
 
     // Central de Inteligência de Marketing
@@ -112,6 +113,20 @@ public partial class ApplicationDbContext : IdentityDbContext<Usuario>, IDataPro
             e.Property(a => a.ChaveArmazenamento).HasMaxLength(500);
             e.Property(a => a.Provedor).HasMaxLength(20);
             e.Property(a => a.HashSha256).HasMaxLength(64);
+        });
+
+        builder.Entity<Chamado>(e =>
+        {
+            e.HasOne(c => c.Autor).WithMany().HasForeignKey(c => c.AutorId).OnDelete(DeleteBehavior.SetNull);
+            e.Property(c => c.Titulo).HasMaxLength(150);
+            e.Property(c => c.Situacao).HasMaxLength(4000);
+            e.Property(c => c.Resposta).HasMaxLength(4000);
+            e.Property(c => c.Tipo).HasConversion<string>().HasMaxLength(20);
+            e.Property(c => c.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(c => c.ImagemChave).HasMaxLength(500);
+            e.Property(c => c.ImagemNome).HasMaxLength(150);
+            e.Property(c => c.ImagemMime).HasMaxLength(50);
+            e.HasIndex(c => new { c.Status, c.CriadoEm });
         });
 
         builder.Entity<Financeiro>(e =>
