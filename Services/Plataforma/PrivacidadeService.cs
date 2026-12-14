@@ -126,6 +126,16 @@ public class PrivacidadeService(
                 }).ToListAsync(ct),
             ["tarefas.json"] = await db.Tarefas.AsNoTracking().ToListAsync(ct),
             ["financeiro.json"] = await db.Financeiros.AsNoTracking().ToListAsync(ct),
+            ["financeiro-historico.json"] = await db.HistoricosFinanceiros.AsNoTracking()
+                .Select(h => new { h.FinanceiroId, h.Quando, h.UsuarioId, h.UsuarioNome, h.Acao, h.Detalhes }).ToListAsync(ct),
+            ["financeiro-anexos.json"] = await db.AnexosFinanceiros.AsNoTracking()
+                .Select(a => new { a.Id, a.FinanceiroId, a.NomeOriginal, a.TipoMime, a.TamanhoBytes, a.HashSha256, a.CriadoEm,
+                    Download = $"/Financeiro/Anexo/{a.Id}" }).ToListAsync(ct),
+            ["financeiro-categorias.json"] = await db.CategoriasFinanceiras.AsNoTracking()
+                .Select(c => new { c.Id, c.Nome, c.Tipo, c.GrupoDre, c.CategoriaPaiId, c.Ativa }).ToListAsync(ct),
+            ["financeiro-centros-custo.json"] = await db.CentrosCusto.AsNoTracking().ToListAsync(ct),
+            ["financeiro-contas-bancarias.json"] = await db.ContasBancarias.AsNoTracking().ToListAsync(ct),
+            ["fornecedores.json"] = await db.Fornecedores.AsNoTracking().ToListAsync(ct),
             ["contratos.json"] = await db.Contratos.AsNoTracking().ToListAsync(ct),
             ["datas-comemorativas.json"] = await db.DatasComemorativas.AsNoTracking().ToListAsync(ct),
             ["suporte-chamados.json"] = await db.Chamados.AsNoTracking()

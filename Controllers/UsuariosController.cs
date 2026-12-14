@@ -135,13 +135,15 @@ public class UsuariosController(UserManager<Usuario> userManager, ITenantContext
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> AlterarAbas(string id, string[] abasPermitidas)
+    public async Task<IActionResult> AlterarAbas(string id, string[] abasPermitidas, string[]? permissoesFinanceiro, bool permissoesFinanceiroEnviadas = false)
     {
         var u = await BuscarDaAgencia(id);
         if (u == null) return NotFound();
         u.AbasPermitidas = abasPermitidas.Length > 0 ? string.Join(",", abasPermitidas.Where(a => TodasAbas.Contains(a))) : null;
+        if (permissoesFinanceiroEnviadas)
+            u.PermissoesFinanceiro = Services.Financeiro.AcessoFinanceiro.Gravar(permissoesFinanceiro);
         await userManager.UpdateAsync(u);
-        await auditoria.RegistrarAsync("usuarios.alterar-permissoes", tenant.AgenciaId, "Usuario", u.Id, new { u.Email, u.AbasPermitidas });
+        await auditoria.RegistrarAsync("usuarios.alterar-permissoes", tenant.AgenciaId, "Usuario", u.Id, new { u.Email, u.AbasPermitidas, u.PermissoesFinanceiro });
         TempData["Sucesso"] = "Permissões atualizadas!";
         return RedirectToAction(nameof(Index));
     }

@@ -149,6 +149,22 @@
                                                     </div>
                                                 }
                                             </div>
+                                            @if (u.Tipo == TipoUsuario.Equipe)
+                                            {
+                                                var finPerms = AgenciaOS.Services.Financeiro.AcessoFinanceiro.Ler(u.PermissoesFinanceiro);
+                                                <input type="hidden" name="permissoesFinanceiroEnviadas" value="true" />
+                                                <hr />
+                                                <div class="fw-600 text-sm mb-1"><i class="bi bi-cash-coin me-1 text-success"></i>Dentro do Financeiro</div>
+                                                <p class="text-xs text-muted mb-2">Vale quando a aba Financeiro está liberada. Para tirar o acesso ao financeiro, desmarque a aba acima.</p>
+                                                @foreach (var (codigo, nome) in AgenciaOS.Models.PermissoesFinanceiras.Todas)
+                                                {
+                                                    <div class="form-check">
+                                                        <input class="form-check-input" type="checkbox" name="permissoesFinanceiro" value="@codigo" id="fin_@(u.Id)_@codigo"
+                                                               checked="@(finPerms.Count == 0 || finPerms.Contains(codigo))" />
+                                                        <label class="form-check-label text-sm" for="fin_@(u.Id)_@codigo">@nome</label>
+                                                    </div>
+                                                }
+                                            }
                                         </div>
                                         <div class="modal-footer">
                                             <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>

@@ -1,0 +1,64 @@
+@model AgenciaOS.ViewModels.SaldoConta
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@{
+    var c = Model.Conta;
+    ViewData["Title"] = c.Nome;
+    var movimentos = ViewData["Movimentos"] as List<AgenciaOS.Models.Financeiro> ?? [];
+    var pagina = (int)ViewData["Pagina"]!;
+    var totalPaginas = (int)ViewData["TotalPaginas"]!;
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-bank me-2 text-primary"></i>@c.Nome</h1>
+        <p>@TextosFinanceiro.TipoConta(c.Tipo) · @(c.Instituicao ?? "") @(c.AgenciaNumero != null ? $"· ag. {c.AgenciaNumero}" : "") @(c.NumeroConta != null ? $"· conta {c.NumeroConta}" : "")</p>
+    </div>
+    <a asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3"><div class="card text-center py-3"><div class="fw-800 fs-5">@Dinheiro.Formatar(c.SaldoInicial)</div><div class="text-muted small">Saldo inicial (@c.DataSaldoInicial.ToString("dd/MM/yyyy"))</div></div></div>
+    <div class="col-6 col-md-3"><div class="card text-center py-3"><div class="fw-800 fs-5 text-success">@Dinheiro.Formatar(Model.Entradas)</div><div class="text-muted small">Entradas</div></div></div>
+    <div class="col-6 col-md-3"><div class="card text-center py-3"><div class="fw-800 fs-5 text-danger">@Dinheiro.Formatar(Model.Saidas)</div><div class="text-muted small">Saídas</div></div></div>
+    <div class="col-6 col-md-3"><div class="card text-center py-3"><div class="fw-800 fs-5 @(Model.SaldoAtual < 0 ? "text-danger" : "")" style="color:var(--primary);">@Dinheiro.Formatar(Model.SaldoAtual)</div><div class="text-muted small">Saldo atual</div></div></div>
+</div>
+
+<div class="card">
+    <div class="card-header"><span class="card-title">Movimentações (pagamentos e recebimentos registrados nesta conta)</span></div>
+    @if (movimentos.Any())
+    {
+        <div class="table-responsive">
+            <table class="table table-hover mb-0">
+                <thead><tr><th>Data</th><th>Descrição</th><th>Cliente / fornecedor</th><th>Categoria</th><th class="text-end">Valor</th></tr></thead>
+                <tbody>
+                    @foreach (var m in movimentos)
+                    {
+                        var entrada = m.Tipo == TipoFinanceiro.Entrada;
+                        <tr>
+                            <td class="text-sm">@m.DataPagamento?.ToString("dd/MM/yyyy")</td>
+                            <td><a asp-controller="Financeiro" asp-action="Detalhes" asp-route-id="@m.Id" class="text-reset fw-600">@m.Descricao</a></td>
+                            <td class="text-sm">@(entrada ? m.Cliente?.NomeEmpresa : m.Fornecedor?.Nome ?? m.Cliente?.NomeEmpresa)</td>
+                            <td class="text-sm">@m.CategoriaFinanceira?.Nome</td>
+                            <td class="text-end fw-700 text-@(entrada ? "success" : "danger")">@(entrada ? "+" : "−") @Dinheiro.Formatar(m.ValorTotal)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (totalPaginas > 1)
+        {
+            <div class="card-footer d-flex justify-content-end">
+                <ul class="pagination pagination-sm mb-0">
+                    @for (var p = 1; p <= totalPaginas; p++)
+                    {
+                        <li class="page-item @(p == pagina ? "active" : "")"><a class="page-link" asp-action="Detalhes" asp-route-id="@c.Id" asp-route-pagina="@p">@p</a></li>
+                    }
+                </ul>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="p-4 text-sm text-muted">Nenhuma movimentação nesta conta.</div>
+    }
+</div>

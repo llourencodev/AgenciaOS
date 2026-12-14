@@ -1,0 +1,90 @@
+@model List<AgenciaOS.Models.Fornecedor>
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@inject AcessoFinanceiro Acesso
+@{
+    ViewData["Title"] = "Fornecedores";
+    var perms = await Acesso.PermissoesAsync(User);
+    var totais = ViewData["Totais"] as Dictionary<int, (decimal Aberto, decimal Pago)> ?? [];
+    var busca = ViewData["Busca"] as string;
+    var situacao = ViewData["Situacao"] as string ?? "ativos";
+    var pagina = (int)ViewData["Pagina"]!;
+    var totalPaginas = (int)ViewData["TotalPaginas"]!;
+}
+
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-truck me-2 text-primary"></i>Fornecedores</h1>
+        <p>@ViewData["Total"] fornecedor(es) · usados nas contas a pagar</p>
+    </div>
+    @if (perms.Contains(PermissoesFinanceiras.Lancar))
+    {
+        <a asp-action="Form" class="btn btn-primary px-4"><i class="bi bi-plus-lg me-1"></i> Novo fornecedor</a>
+    }
+</div>
+
+<form method="get" class="filter-bar">
+    <input type="search" name="busca" value="@busca" class="form-control form-control-sm" style="max-width:280px;" placeholder="Nome, CPF/CNPJ ou e-mail" />
+    <select name="situacao" class="form-select form-select-sm" style="width:150px;">
+        <option value="ativos" selected="@(situacao == "ativos")">Ativos</option>
+        <option value="inativos" selected="@(situacao == "inativos")">Desativados</option>
+        <option value="todos" selected="@(situacao == "todos")">Todos</option>
+    </select>
+    <button class="btn btn-primary btn-sm px-3"><i class="bi bi-search me-1"></i>Buscar</button>
+</form>
+
+<div class="card">
+    @if (Model.Any())
+    {
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle">
+                <thead><tr><th>Nome</th><th>CPF/CNPJ</th><th>Contato</th><th class="text-end">Em aberto</th><th class="text-end">Pago</th><th class="text-end">Ações</th></tr></thead>
+                <tbody>
+                    @foreach (var f in Model)
+                    {
+                        var t = totais.TryGetValue(f.Id, out var v) ? v : (0m, 0m);
+                        <tr class="@(f.Ativo ? "" : "text-muted")">
+                            <td>
+                                <a asp-controller="Financeiro" asp-action="ContasPagar" asp-route-FornecedorId="@f.Id" asp-route-Status="todos" asp-route-De="2000-01-01" asp-route-Ate="2100-12-31" class="fw-600 text-reset">@f.Nome</a>
+                                @if (!f.Ativo) { <span class="badge bg-secondary ms-1">Desativado</span> }
+                            </td>
+                            <td class="text-sm">@(f.Documento ?? "—")</td>
+                            <td class="text-sm">@(f.Contato ?? "")<div class="text-xs text-muted">@f.Email @f.Telefone</div></td>
+                            <td class="text-end text-sm">@Dinheiro.Formatar(t.Item1)</td>
+                            <td class="text-end text-sm">@Dinheiro.Formatar(t.Item2)</td>
+                            <td class="text-end text-nowrap">
+                                @if (perms.Contains(PermissoesFinanceiras.Lancar))
+                                {
+                                    <a asp-action="Form" asp-route-id="@f.Id" class="btn btn-xs btn-outline-secondary"><i class="bi bi-pencil"></i></a>
+                                    <form method="post" asp-action="Ativar" asp-route-id="@f.Id" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <button class="btn btn-xs btn-outline-@(f.Ativo ? "danger" : "success")" title="@(f.Ativo ? "Desativar" : "Reativar")"><i class="bi @(f.Ativo ? "bi-slash-circle" : "bi-check-circle")"></i></button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (totalPaginas > 1)
+        {
+            <div class="card-footer d-flex justify-content-end">
+                <ul class="pagination pagination-sm mb-0">
+                    @for (var p = 1; p <= totalPaginas; p++)
+                    {
+                        <li class="page-item @(p == pagina ? "active" : "")"><a class="page-link" asp-action="Index" asp-route-pagina="@p" asp-route-busca="@busca" asp-route-situacao="@situacao">@p</a></li>
+                    }
+                </ul>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="empty-state">
+            <i class="bi bi-truck empty-state-icon"></i>
+            <h5>Nenhum fornecedor</h5>
+            <p>Cadastre fornecedores para vinculá-los às contas a pagar.</p>
+        </div>
+    }
+</div>

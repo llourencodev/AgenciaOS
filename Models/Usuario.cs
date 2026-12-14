@@ -19,6 +19,8 @@ public class Usuario : IdentityUser
     public string Iniciais => $"{Nome.FirstOrDefault()}{Sobrenome?.FirstOrDefault()}".ToUpper();
 
     public string? AbasPermitidas { get; set; }
+    /// <summary>Permissões dentro do Financeiro (ver PermissoesFinanceiras). Vazio = todas.</summary>
+    public string? PermissoesFinanceiro { get; set; }
 
     public ICollection<Tarefa> TarefasAtribuidas { get; set; } = [];
     public ICollection<Notificacao> Notificacoes { get; set; } = [];

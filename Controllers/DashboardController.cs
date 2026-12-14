@@ -60,14 +60,12 @@ public class DashboardController(ApplicationDbContext db, UserManager<Usuario> u
         if (!User.IsInRole("Admin") && !User.IsInRole("Equipe"))
             return View(vm);
 
-        var hoje = DateTime.Now;
-        vm.ReceitaMes = await db.Financeiros
-            .Where(f => f.Tipo == TipoFinanceiro.Entrada && f.DataVencimento.Month == hoje.Month && f.DataVencimento.Year == hoje.Year && f.Pago)
-            .SumAsync(f => (decimal?)f.Valor) ?? 0;
-
-        vm.DespesaMes = await db.Financeiros
-            .Where(f => f.Tipo == TipoFinanceiro.Saida && f.DataVencimento.Month == hoje.Month && f.DataVencimento.Year == hoje.Year && f.Pago)
-            .SumAsync(f => (decimal?)f.Valor) ?? 0;
+        // Recebido/pago no mês: pela data em que o dinheiro entrou/saiu (cancelados não contam)
+        var inicio = AgenciaOS.Services.Financeiro.DataFinanceira.InicioMes(AgenciaOS.Services.Financeiro.DataFinanceira.Hoje.Year, AgenciaOS.Services.Financeiro.DataFinanceira.Hoje.Month);
+        var fim = inicio.AddMonths(1);
+        var realizados = db.Financeiros.Where(f => f.Pago && !f.Cancelado && f.DataPagamento >= inicio && f.DataPagamento < fim);
+        vm.ReceitaMes = await realizados.Where(f => f.Tipo == TipoFinanceiro.Entrada).SumAsync(f => (decimal?)(f.Valor - f.Desconto + f.Juros)) ?? 0;
+        vm.DespesaMes = await realizados.Where(f => f.Tipo == TipoFinanceiro.Saida).SumAsync(f => (decimal?)(f.Valor - f.Desconto + f.Juros)) ?? 0;
 
         return View(vm);
     }

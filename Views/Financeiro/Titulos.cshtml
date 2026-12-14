@@ -1,0 +1,260 @@
+@model AgenciaOS.ViewModels.PaginaTitulos
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@using AgenciaOS.ViewModels
+@inject AcessoFinanceiro Acesso
+@{
+    var filtro = (FiltroTitulos)ViewData["Filtro"]!;
+    var receber = filtro.Tipo == TipoFinanceiro.Entrada;
+    ViewData["Title"] = receber ? "Contas a Receber" : "Contas a Pagar";
+    var acao = receber ? "ContasReceber" : "ContasPagar";
+    var perms = await Acesso.PermissoesAsync(User);
+    var categorias = (ViewData["Categorias"] as List<CategoriaFinanceira> ?? []).OrderBy(c => c.NomeCompleto).ToList();
+    var centros = ViewData["Centros"] as List<CentroCusto> ?? [];
+    var contas = ViewData["Contas"] as List<ContaBancaria> ?? [];
+    var clientes = ViewData["Clientes"] as List<Cliente> ?? [];
+    var fornecedores = ViewData["Fornecedores"] as List<Fornecedor> ?? [];
+    var r = Model.Resumo;
+    var cor = receber ? "success" : "danger";
+    var liquidadoTxt = receber ? "Recebido" : "Pago";
+    var hoje = DataFinanceira.Hoje;
+    var returnUrl = Context.Request.Path + Context.Request.QueryString;
+
+    // Monta a URL atual trocando um parâmetro (paginação, ordenação, navegação de mês)
+    string Link(params (string chave, string? valor)[] trocas)
+    {
+        var q = Context.Request.Query.ToDictionary(k => k.Key, k => (string?)k.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+        q.Remove("mes"); q.Remove("ano"); q.Remove("vencidas");
+        q["De"] = filtro.De?.ToString("yyyy-MM-dd"); q["Ate"] = filtro.Ate?.ToString("yyyy-MM-dd");
+        foreach (var (c, v) in trocas) q[c] = v;
+        var partes = q.Where(kv => !string.IsNullOrEmpty(kv.Value)).Select(kv => $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value!)}");
+        return Url.Action(acao) + "?" + string.Join("&", partes);
+    }
+    string Ordenar(string campo) => Link(("Ordem", filtro.Ordem == campo ? campo + "_desc" : campo), ("Pagina", null));
+    string Seta(string campo) => filtro.Ordem == campo ? "bi-caret-up-fill" : filtro.Ordem == campo + "_desc" ? "bi-caret-down-fill" : "";
+
+    var mesAtual = filtro.De is { } de && filtro.Ate is { } ate && de.Day == 1 && ate == de.AddMonths(1).AddDays(-1) ? de : (DateTime?)null;
+    var cultura = DataFinanceira.PtBr;
+    string Periodo() => mesAtual is { } m ? m.ToString("MMMM 'de' yyyy", cultura)
+        : $"{filtro.De?.ToString("dd/MM/yyyy") ?? "início"} a {filtro.Ate?.ToString("dd/MM/yyyy") ?? "hoje"}";
+    string NomeBase() => filtro.Base switch { "competencia" => "competência", "pagamento" => receber ? "recebimento" : "pagamento", "emissao" => "emissão", _ => "vencimento" };
+}
+
+<div class="page-header">
+    <div>
+        <h1><i class="bi @(receber ? "bi-arrow-down-circle-fill text-success" : "bi-arrow-up-circle-fill text-danger") me-2" style="font-size:22px;"></i>@ViewData["Title"]</h1>
+        <p>@(char.ToUpper(Periodo()[0]) + Periodo()[1..]) · por data de @NomeBase() · @Model.Total lançamento@(Model.Total == 1 ? "" : "s")</p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-grid me-1"></i> Visão geral</a>
+        <a asp-action="@(receber ? "ContasPagar" : "ContasReceber")" class="btn btn-outline-secondary">
+            <i class="bi @(receber ? "bi-arrow-up-circle text-danger" : "bi-arrow-down-circle text-success") me-1"></i> @(receber ? "Contas a pagar" : "Contas a receber")
+        </a>
+        @if (perms.Contains(PermissoesFinanceiras.Lancar))
+        {
+            <a asp-action="Novo" asp-route-tipo="@filtro.Tipo" class="btn btn-@cor px-4"><i class="bi bi-plus-lg me-1"></i> @(receber ? "Nova conta a receber" : "Nova conta a pagar")</a>
+        }
+    </div>
+</div>
+
+<!-- RESUMO (todos os lançamentos do filtro, não só desta página) -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="card text-center py-3 px-2" style="border-top:3px solid var(--warning);">
+            <div class="fw-800 fs-5 text-warning">@Dinheiro.Formatar(r.TotalAberto)</div>
+            <div class="text-muted small">Em aberto</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <a href="@Link(("Status", "vencido"), ("Pagina", null))" class="text-decoration-none">
+            <div class="card text-center py-3 px-2" style="border-top:3px solid #ef4444;">
+                <div class="fw-800 fs-5 text-danger">@Dinheiro.Formatar(r.TotalVencido)</div>
+                <div class="text-muted small">Vencido · @r.QtdVencidos título@(r.QtdVencidos == 1 ? "" : "s")</div>
+            </div>
+        </a>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card text-center py-3 px-2" style="border-top:3px solid var(--@cor);">
+            <div class="fw-800 fs-5 text-@cor">@Dinheiro.Formatar(r.TotalLiquidado)</div>
+            <div class="text-muted small">@liquidadoTxt</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card text-center py-3 px-2" style="border-top:3px solid var(--primary);">
+            <div class="fw-800 fs-5" style="color:var(--primary);">@Dinheiro.Formatar(r.TotalGeral)</div>
+            <div class="text-muted small">Total (sem cancelados)</div>
+        </div>
+    </div>
+</div>
+
+<!-- FILTROS -->
+<form method="get" asp-action="@acao" class="filter-bar flex-column align-items-stretch">
+    <div class="d-flex flex-wrap gap-2 align-items-end">
+        @if (mesAtual is { } ma)
+        {
+            <div class="d-flex align-items-center gap-1 me-2">
+                <a href="@Link(("De", ma.AddMonths(-1).ToString("yyyy-MM-dd")), ("Ate", ma.AddDays(-1).ToString("yyyy-MM-dd")), ("Pagina", null))" class="btn btn-outline-secondary btn-sm px-2" title="Mês anterior"><i class="bi bi-chevron-left"></i></a>
+                <span class="fw-700 text-sm text-center" style="min-width:130px;text-transform:capitalize;">@ma.ToString("MMMM yyyy", cultura)</span>
+                <a href="@Link(("De", ma.AddMonths(1).ToString("yyyy-MM-dd")), ("Ate", ma.AddMonths(2).AddDays(-1).ToString("yyyy-MM-dd")), ("Pagina", null))" class="btn btn-outline-secondary btn-sm px-2" title="Próximo mês"><i class="bi bi-chevron-right"></i></a>
+            </div>
+        }
+        <div>
+            <label class="form-label text-xs mb-1">Data de</label>
+            <select name="Base" class="form-select form-select-sm">
+                <option value="vencimento" selected="@(filtro.Base == "vencimento")">Vencimento</option>
+                <option value="competencia" selected="@(filtro.Base == "competencia")">Competência</option>
+                <option value="pagamento" selected="@(filtro.Base == "pagamento")">@(receber ? "Recebimento" : "Pagamento")</option>
+                <option value="emissao" selected="@(filtro.Base == "emissao")">Emissão</option>
+            </select>
+        </div>
+        <div>
+            <label class="form-label text-xs mb-1">De</label>
+            <input type="date" name="De" value="@filtro.De?.ToString("yyyy-MM-dd")" class="form-control form-control-sm" />
+        </div>
+        <div>
+            <label class="form-label text-xs mb-1">Até</label>
+            <input type="date" name="Ate" value="@filtro.Ate?.ToString("yyyy-MM-dd")" class="form-control form-control-sm" />
+        </div>
+        <div>
+            <label class="form-label text-xs mb-1">Situação</label>
+            <select name="Status" class="form-select form-select-sm">
+                <option value="ativos" selected="@(filtro.Status == "ativos")">Todos (sem cancelados)</option>
+                <option value="pendentes" selected="@(filtro.Status == "pendentes")">A @(receber ? "receber" : "pagar") (em aberto + vencidos)</option>
+                <option value="aberto" selected="@(filtro.Status == "aberto")">Em aberto (a vencer)</option>
+                <option value="vencido" selected="@(filtro.Status == "vencido")">Vencidos</option>
+                <option value="pago" selected="@(filtro.Status == "pago")">@liquidadoTxt</option>
+                <option value="cancelado" selected="@(filtro.Status == "cancelado")">Cancelados</option>
+                <option value="todos" selected="@(filtro.Status == "todos")">Todos</option>
+            </select>
+        </div>
+        <div class="flex-grow-1" style="min-width:180px;">
+            <label class="form-label text-xs mb-1">Buscar</label>
+            <input type="search" name="Busca" value="@filtro.Busca" class="form-control form-control-sm" placeholder="Descrição, documento, @(receber ? "cliente" : "fornecedor")..." />
+        </div>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-end mt-2">
+        @if (!receber)
+        {
+            <select name="FornecedorId" class="form-select form-select-sm" style="width:180px;">
+                <option value="">Todos fornecedores</option>
+                @foreach (var f in fornecedores) { <option value="@f.Id" selected="@(filtro.FornecedorId == f.Id)">@f.Nome</option> }
+            </select>
+        }
+        <select name="ClienteId" class="form-select form-select-sm" style="width:180px;">
+            <option value="">Todos clientes</option>
+            @foreach (var c in clientes) { <option value="@c.Id" selected="@(filtro.ClienteId == c.Id)">@c.NomeEmpresa</option> }
+        </select>
+        <select name="CategoriaId" class="form-select form-select-sm" style="width:190px;">
+            <option value="">Todas categorias</option>
+            @foreach (var c in categorias) { <option value="@c.Id" selected="@(filtro.CategoriaId == c.Id)">@c.NomeCompleto</option> }
+        </select>
+        <select name="CentroCustoId" class="form-select form-select-sm" style="width:170px;">
+            <option value="">Todos centros de custo</option>
+            @foreach (var c in centros) { <option value="@c.Id" selected="@(filtro.CentroCustoId == c.Id)">@c.Nome</option> }
+        </select>
+        <select name="ContaBancariaId" class="form-select form-select-sm" style="width:170px;">
+            <option value="">Todas contas</option>
+            @foreach (var c in contas) { <option value="@c.Id" selected="@(filtro.ContaBancariaId == c.Id)">@c.Nome</option> }
+        </select>
+        <input type="hidden" name="Ordem" value="@filtro.Ordem" />
+        <button type="submit" class="btn btn-primary btn-sm px-3"><i class="bi bi-funnel me-1"></i>Filtrar</button>
+        <a asp-action="@acao" class="btn btn-outline-secondary btn-sm">Limpar</a>
+    </div>
+</form>
+
+<div class="card">
+    @if (Model.Itens.Any())
+    {
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle">
+                <thead>
+                    <tr>
+                        <th><a href="@Ordenar("vencimento")" class="text-reset text-decoration-none">Vencimento <i class="bi @Seta("vencimento")"></i></a></th>
+                        <th><a href="@Ordenar("descricao")" class="text-reset text-decoration-none">Descrição <i class="bi @Seta("descricao")"></i></a></th>
+                        <th>@(receber ? "Cliente" : "Fornecedor")</th>
+                        <th>Categoria</th>
+                        <th><a href="@Ordenar("competencia")" class="text-reset text-decoration-none">Competência <i class="bi @Seta("competencia")"></i></a></th>
+                        <th class="text-end"><a href="@Ordenar("valor")" class="text-reset text-decoration-none">Valor <i class="bi @Seta("valor")"></i></a></th>
+                        <th>Situação</th>
+                        <th class="text-end">Ações</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var f in Model.Itens)
+                    {
+                        var st = f.Status;
+                        <tr class="@(st == StatusTitulo.Vencido ? "table-danger" : "") @(st == StatusTitulo.Cancelado ? "text-muted" : "")">
+                            <td class="text-sm text-nowrap @(st == StatusTitulo.Vencido ? "text-danger fw-600" : "")">
+                                @f.DataVencimento.ToString("dd/MM/yyyy")
+                                @if (f.Pago && f.DataPagamento is { } dp) { <div class="text-xs text-muted">@liquidadoTxt @dp.ToString("dd/MM")</div> }
+                            </td>
+                            <td>
+                                <a asp-action="Detalhes" asp-route-id="@f.Id" class="fw-600 text-reset text-decoration-none @(st == StatusTitulo.Cancelado ? "text-decoration-line-through" : "")">@f.Descricao</a>
+                                <div class="d-flex gap-1 mt-1 flex-wrap">
+                                    @if (f.ContaFixa) { <span class="badge text-xs" style="background:#6366f1;color:white;">Fixa</span> }
+                                    @if (f.Parcelado && f.DescricaoParcela != null) { <span class="badge text-xs bg-secondary">@f.DescricaoParcela</span> }
+                                    @if (f.NumeroDocumento != null) { <span class="text-xs text-muted">Doc. @f.NumeroDocumento</span> }
+                                </div>
+                            </td>
+                            <td class="text-sm">
+                                @if (receber) { @(f.Cliente?.NomeEmpresa ?? "—") }
+                                else
+                                {
+                                    @(f.Fornecedor?.Nome ?? "—")
+                                    @if (f.Cliente != null) { <div class="text-xs text-muted">Cliente: @f.Cliente.NomeEmpresa</div> }
+                                }
+                            </td>
+                            <td class="text-sm">
+                                @(f.CategoriaFinanceira?.NomeCompleto ?? "—")
+                                @if (f.CentroCusto != null) { <div class="text-xs text-muted">@f.CentroCusto.Nome</div> }
+                            </td>
+                            <td class="text-sm text-nowrap">@f.DataCompetencia.ToString("MM/yyyy")</td>
+                            <td class="text-end fw-700 text-nowrap text-@cor">@Dinheiro.Formatar(f.ValorTotal)</td>
+                            <td><span class="badge @TextosFinanceiro.ClasseStatus(st)">@TextosFinanceiro.Status(st, f.Tipo)</span></td>
+                            <td class="text-end text-nowrap">
+                                @if (!f.Pago && !f.Cancelado && perms.Contains(PermissoesFinanceiras.Baixar))
+                                {
+                                    <button type="button" class="btn btn-xs btn-outline-@cor" data-bs-toggle="modal" data-bs-target="#baixaModal"
+                                            data-id="@f.Id" data-descricao="@f.Descricao" data-valor="@Dinheiro.Formatar(f.ValorTotal)" data-conta="@f.ContaBancariaId" data-forma="@f.FormaPagamento">
+                                        <i class="bi bi-check2-circle"></i> @(receber ? "Receber" : "Pagar")
+                                    </button>
+                                }
+                                <a asp-action="Detalhes" asp-route-id="@f.Id" class="btn btn-xs btn-outline-secondary" title="Detalhes"><i class="bi bi-eye"></i></a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (Model.TotalPaginas > 1)
+        {
+            <div class="card-footer d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <span class="text-sm text-muted">Página @Model.Pagina de @Model.TotalPaginas · @Model.Total lançamentos</span>
+                <nav>
+                    <ul class="pagination pagination-sm mb-0">
+                        <li class="page-item @(Model.Pagina <= 1 ? "disabled" : "")"><a class="page-link" href="@Link(("Pagina", (Model.Pagina - 1).ToString()))">Anterior</a></li>
+                        @for (var p = Math.Max(1, Model.Pagina - 2); p <= Math.Min(Model.TotalPaginas, Model.Pagina + 2); p++)
+                        {
+                            <li class="page-item @(p == Model.Pagina ? "active" : "")"><a class="page-link" href="@Link(("Pagina", p.ToString()))">@p</a></li>
+                        }
+                        <li class="page-item @(Model.Pagina >= Model.TotalPaginas ? "disabled" : "")"><a class="page-link" href="@Link(("Pagina", (Model.Pagina + 1).ToString()))">Próxima</a></li>
+                    </ul>
+                </nav>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="empty-state">
+            <i class="bi @(receber ? "bi-arrow-down-circle text-success" : "bi-arrow-up-circle text-danger") empty-state-icon"></i>
+            <h5>Nenhum lançamento encontrado</h5>
+            <p>Ajuste os filtros ou cadastre @(receber ? "uma conta a receber" : "uma conta a pagar").</p>
+            @if (perms.Contains(PermissoesFinanceiras.Lancar))
+            {
+                <a asp-action="Novo" asp-route-tipo="@filtro.Tipo" class="btn btn-@cor"><i class="bi bi-plus-lg me-1"></i> Adicionar</a>
+            }
+        </div>
+    }
+</div>
+
+@await Html.PartialAsync("_BaixaModal", new ViewDataDictionary(ViewData) { ["ReturnUrl"] = returnUrl, ["Receber"] = receber, ["Contas"] = contas.Where(c => c.Ativa).ToList() })

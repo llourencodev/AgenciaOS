@@ -1,0 +1,73 @@
+@model List<AgenciaOS.ViewModels.SaldoConta>
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@inject AcessoFinanceiro Acesso
+@{
+    ViewData["Title"] = "Contas bancárias";
+    var perms = await Acesso.PermissoesAsync(User);
+    var ativas = Model.Where(s => s.Conta.Ativa).ToList();
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-bank me-2 text-primary"></i>Contas bancárias</h1>
+        <p>Saldo atual = saldo inicial + recebimentos − pagamentos registrados na conta desde a data do saldo inicial</p>
+    </div>
+    @if (perms.Contains(PermissoesFinanceiras.Configurar))
+    {
+        <a asp-action="Form" class="btn btn-primary px-4"><i class="bi bi-plus-lg me-1"></i> Nova conta</a>
+    }
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-4"><div class="card text-center py-3"><div class="fw-800 fs-4" style="color:var(--primary);">@Dinheiro.Formatar(ativas.Sum(s => s.SaldoAtual))</div><div class="text-muted small">Saldo total (contas ativas)</div></div></div>
+    <div class="col-md-4"><div class="card text-center py-3"><div class="fw-800 fs-4 text-success">@Dinheiro.Formatar(ativas.Sum(s => s.Entradas))</div><div class="text-muted small">Entradas realizadas</div></div></div>
+    <div class="col-md-4"><div class="card text-center py-3"><div class="fw-800 fs-4 text-danger">@Dinheiro.Formatar(ativas.Sum(s => s.Saidas))</div><div class="text-muted small">Saídas realizadas</div></div></div>
+</div>
+
+<div class="card">
+    @if (Model.Any())
+    {
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle">
+                <thead><tr><th>Conta</th><th>Banco</th><th>Ag. / Conta</th><th class="text-end">Saldo inicial</th><th class="text-end">Entradas</th><th class="text-end">Saídas</th><th class="text-end">Saldo atual</th><th class="text-end">Ações</th></tr></thead>
+                <tbody>
+                    @foreach (var s in Model)
+                    {
+                        var c = s.Conta;
+                        <tr class="@(c.Ativa ? "" : "text-muted")">
+                            <td>
+                                <a asp-action="Detalhes" asp-route-id="@c.Id" class="fw-600 text-reset">@c.Nome</a>
+                                @if (!c.Ativa) { <span class="badge bg-secondary ms-1">Desativada</span> }
+                                <div class="text-xs text-muted">@TextosFinanceiro.TipoConta(c.Tipo)</div>
+                            </td>
+                            <td class="text-sm">@(c.Instituicao ?? "—") @(c.CodigoBanco != null ? $"({c.CodigoBanco})" : "")</td>
+                            <td class="text-sm">@(c.AgenciaNumero ?? "—") / @(c.NumeroConta ?? "—")</td>
+                            <td class="text-end text-sm">@Dinheiro.Formatar(c.SaldoInicial)<div class="text-xs text-muted">em @c.DataSaldoInicial.ToString("dd/MM/yyyy")</div></td>
+                            <td class="text-end text-sm text-success">@Dinheiro.Formatar(s.Entradas)</td>
+                            <td class="text-end text-sm text-danger">@Dinheiro.Formatar(s.Saidas)</td>
+                            <td class="text-end fw-700 @(s.SaldoAtual < 0 ? "text-danger" : "")">@Dinheiro.Formatar(s.SaldoAtual)</td>
+                            <td class="text-end text-nowrap">
+                                @if (perms.Contains(PermissoesFinanceiras.Configurar))
+                                {
+                                    <a asp-action="Form" asp-route-id="@c.Id" class="btn btn-xs btn-outline-secondary"><i class="bi bi-pencil"></i></a>
+                                    <form method="post" asp-action="Ativar" asp-route-id="@c.Id" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <button class="btn btn-xs btn-outline-@(c.Ativa ? "danger" : "success")" title="@(c.Ativa ? "Desativar" : "Reativar")"><i class="bi @(c.Ativa ? "bi-slash-circle" : "bi-check-circle")"></i></button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <div class="empty-state">
+            <i class="bi bi-bank empty-state-icon"></i>
+            <h5>Nenhuma conta cadastrada</h5>
+            <p>Cadastre as contas da agência (banco, caixa, conta de pagamento) para registrar pagamentos e recebimentos.</p>
+        </div>
+    }
+</div>

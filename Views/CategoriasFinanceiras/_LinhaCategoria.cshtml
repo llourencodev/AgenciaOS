@@ -1,0 +1,26 @@
+@model AgenciaOS.Models.CategoriaFinanceira
+@using AgenciaOS.Models
+@{
+    var uso = (int)ViewData["Uso"]!;
+    var pode = (bool)ViewData["Pode"]!;
+    var sub = (bool)ViewData["Sub"]!;
+}
+<tr class="@(Model.Ativa ? "" : "text-muted")">
+    <td class="@(sub ? "ps-5" : "fw-600")">
+        @if (sub) { <i class="bi bi-arrow-return-right me-1 text-muted"></i> }
+        @Model.Nome
+        @if (!Model.Ativa) { <span class="badge bg-secondary ms-1">Desativada</span> }
+        <div class="text-xs text-muted">@TextosFinanceiro.GrupoDre(Model.GrupoDre) · @uso lançamento(s)</div>
+    </td>
+    <td class="text-end text-nowrap">
+        @if (pode)
+        {
+            <button class="btn btn-xs btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#categoriaModal"
+                    data-id="@Model.Id" data-tipo="@Model.Tipo" data-nome="@Model.Nome" data-grupo="@Model.GrupoDre" data-pai="@Model.CategoriaPaiId"><i class="bi bi-pencil"></i></button>
+            <form method="post" asp-action="AtivarCategoria" asp-route-id="@Model.Id" class="d-inline">
+                @Html.AntiForgeryToken()
+                <button class="btn btn-xs btn-outline-@(Model.Ativa ? "danger" : "success")" title="@(Model.Ativa ? "Desativar" : "Reativar")"><i class="bi @(Model.Ativa ? "bi-slash-circle" : "bi-check-circle")"></i></button>
+            </form>
+        }
+    </td>
+</tr>

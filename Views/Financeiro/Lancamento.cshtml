@@ -1,0 +1,317 @@
+@model AgenciaOS.ViewModels.LancamentoForm
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@{
+    var receber = Model.Tipo == TipoFinanceiro.Entrada;
+    var novo = Model.Id == 0;
+    var pago = ViewData["Pago"] as bool? == true;
+    ViewData["Title"] = (novo ? "Nova " : "Editar ") + (receber ? "conta a receber" : "conta a pagar");
+    var cor = receber ? "success" : "danger";
+    var categorias = (ViewData["Categorias"] as List<CategoriaFinanceira> ?? []).OrderBy(c => c.NomeCompleto).ToList();
+    var centros = ViewData["Centros"] as List<CentroCusto> ?? [];
+    var fornecedores = ViewData["Fornecedores"] as List<Fornecedor> ?? [];
+    var clientes = ViewData["Clientes"] as List<Cliente> ?? [];
+    var contratos = ViewData["Contratos"] as List<Contrato> ?? [];
+    var contas = ViewData["Contas"] as List<ContaBancaria> ?? [];
+    var usuarios = ViewData["Usuarios"] as List<Usuario> ?? [];
+    string D(DateTime? d) => d?.ToString("yyyy-MM-dd") ?? "";
+    var travado = pago ? "readonly" : null;
+}
+
+<div class="page-header">
+    <div>
+        <h1><i class="bi @(receber ? "bi-arrow-down-circle-fill text-success" : "bi-arrow-up-circle-fill text-danger") me-2" style="font-size:22px;"></i>@ViewData["Title"]</h1>
+        <p>Campos com * são obrigatórios.</p>
+    </div>
+    <div>
+        @if (novo)
+        {
+            <a asp-action="@(receber ? "ContasReceber" : "ContasPagar")" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
+        }
+        else
+        {
+            <a asp-action="Detalhes" asp-route-id="@Model.Id" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
+        }
+    </div>
+</div>
+
+@if (ViewData["Erro"] is string erro)
+{
+    <div class="alert alert-danger"><i class="bi bi-exclamation-triangle-fill me-2"></i>@erro</div>
+}
+@if (pago)
+{
+    <div class="alert alert-info text-sm">
+        <i class="bi bi-lock-fill me-1"></i>Este lançamento já está @(receber ? "recebido" : "pago"): valor, desconto, juros, vencimento, conta e forma ficam travados.
+        Para corrigi-los, estorne a baixa nos detalhes do lançamento.
+    </div>
+}
+
+<form method="post" asp-action="@(novo ? "Criar" : "Atualizar")" id="formLancamento" novalidate>
+    @Html.AntiForgeryToken()
+    <input type="hidden" asp-for="Id" />
+    <input type="hidden" asp-for="Versao" />
+    <input type="hidden" asp-for="Tipo" />
+
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="card mb-4">
+                <div class="card-header"><span class="card-title">Dados do lançamento</span></div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label" for="Descricao">Descrição *</label>
+                            <input asp-for="Descricao" class="form-control" maxlength="300" required
+                                   placeholder="@(receber ? "Ex.: Gestão de redes sociais - dezembro" : "Ex.: Assinatura Adobe, freelancer de vídeo...")" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Categoria *</label>
+                            <select asp-for="CategoriaFinanceiraId" class="form-select" required>
+                                <option value="">Selecione</option>
+                                @foreach (var c in categorias)
+                                {
+                                    <option value="@c.Id" selected="@(Model.CategoriaFinanceiraId == c.Id)">@c.NomeCompleto@(c.Ativa ? "" : " (desativada)")</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Centro de custo</label>
+                            <select asp-for="CentroCustoId" class="form-select">
+                                <option value="">Nenhum</option>
+                                @foreach (var c in centros) { <option value="@c.Id" selected="@(Model.CentroCustoId == c.Id)">@c.Nome@(c.Ativo ? "" : " (desativado)")</option> }
+                            </select>
+                        </div>
+                        @if (!receber)
+                        {
+                            <div class="col-md-6">
+                                <label class="form-label">Fornecedor</label>
+                                <select asp-for="FornecedorId" class="form-select">
+                                    <option value="">Nenhum</option>
+                                    @foreach (var f in fornecedores) { <option value="@f.Id" selected="@(Model.FornecedorId == f.Id)">@f.Nome@(f.Ativo ? "" : " (desativado)")</option> }
+                                </select>
+                                <div class="text-xs mt-1"><a asp-controller="Fornecedores" asp-action="Form" target="_blank">+ Cadastrar fornecedor</a></div>
+                            </div>
+                        }
+                        <div class="col-md-6">
+                            <label class="form-label">Cliente @(receber ? "" : "(custo vinculado a um cliente)")</label>
+                            <select asp-for="ClienteId" class="form-select" id="selCliente">
+                                <option value="">Nenhum</option>
+                                @foreach (var c in clientes) { <option value="@c.Id" selected="@(Model.ClienteId == c.Id)">@c.NomeEmpresa</option> }
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Contrato</label>
+                            <select asp-for="ContratoId" class="form-select" id="selContrato">
+                                <option value="">Nenhum</option>
+                                @foreach (var c in contratos) { <option value="@c.Id" data-cliente="@c.ClienteId" selected="@(Model.ContratoId == c.Id)">@c.Titulo</option> }
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Nº do documento</label>
+                            <input asp-for="NumeroDocumento" class="form-control" maxlength="60" placeholder="Nota fiscal, fatura, boleto..." />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Responsável</label>
+                            <select asp-for="ResponsavelId" class="form-select">
+                                <option value="">Sem responsável</option>
+                                @foreach (var u in usuarios) { <option value="@u.Id" selected="@(Model.ResponsavelId == u.Id)">@u.NomeCompleto</option> }
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Observações / histórico</label>
+                            <textarea asp-for="Observacoes" class="form-control" rows="2"></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @if (novo)
+            {
+                <div class="card mb-4">
+                    <div class="card-header"><span class="card-title">Repetição</span></div>
+                    <div class="card-body">
+                        <div class="d-flex gap-4 flex-wrap mb-2">
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="Modo" id="modoNormal" value="normal" checked="@(Model.Modo == "normal")" />
+                                <label class="form-check-label" for="modoNormal">Lançamento único</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="Modo" id="modoParcelado" value="parcelado" checked="@(Model.Modo == "parcelado")" />
+                                <label class="form-check-label" for="modoParcelado">Parcelado</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="Modo" id="modoFixo" value="fixo" checked="@(Model.Modo == "fixo")" />
+                                <label class="form-check-label" for="modoFixo">Fixo mensal</label>
+                            </div>
+                        </div>
+                        <div id="blocoParcelado" class="row g-2 d-none">
+                            <div class="col-md-4">
+                                <label class="form-label text-sm">Número de parcelas</label>
+                                <input asp-for="NumeroParcelas" type="number" min="2" max="120" class="form-control" />
+                            </div>
+                            <div class="col-md-8 d-flex align-items-end"><div class="text-sm text-muted" id="infoParcela"></div></div>
+                            <div class="col-12 text-xs text-muted">O valor total é dividido; a última parcela absorve os centavos. As parcelas vencem mês a mês e mantêm a mesma competência.</div>
+                        </div>
+                        <div id="blocoFixo" class="row g-2 d-none">
+                            <div class="col-md-4">
+                                <label class="form-label text-sm">Quantidade de meses</label>
+                                <input asp-for="MesesFixa" type="number" min="2" max="60" class="form-control" />
+                            </div>
+                            <div class="col-12 text-xs text-muted">Cria um lançamento por mês com o mesmo valor; vencimento e competência avançam um mês a cada lançamento. (Recorrências automáticas chegam na próxima etapa.)</div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card mb-4" style="border-top:3px solid var(--@cor);">
+                <div class="card-header"><span class="card-title">Valores</span></div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label">Valor original *</label>
+                        <div class="input-group">
+                            <span class="input-group-text">R$</span>
+                            <input asp-for="Valor" class="form-control text-end campo-dinheiro" inputmode="decimal" placeholder="0,00" required readonly="@travado" />
+                        </div>
+                    </div>
+                    <div class="row g-2 mb-3 bloco-ajustes">
+                        <div class="col-6">
+                            <label class="form-label text-sm">Desconto</label>
+                            <input asp-for="Desconto" class="form-control text-end campo-dinheiro" inputmode="decimal" placeholder="0,00" readonly="@travado" />
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label text-sm">Juros / multa</label>
+                            <input asp-for="Juros" class="form-control text-end campo-dinheiro" inputmode="decimal" placeholder="0,00" readonly="@travado" />
+                        </div>
+                    </div>
+                    <div class="d-flex justify-content-between p-2 rounded" style="background:#f8f9fa;">
+                        <span class="text-sm">Total a @(receber ? "receber" : "pagar")</span>
+                        <span class="fw-800 text-@cor" id="totalCalc">R$ 0,00</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header"><span class="card-title">Datas</span></div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label">Competência *</label>
+                        <input type="date" name="DataCompetencia" value="@D(Model.DataCompetencia)" class="form-control" required />
+                        <div class="text-xs text-muted mt-1">Mês a que a @(receber ? "receita" : "despesa") pertence (usado na DRE).</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Vencimento *</label>
+                        <input type="date" name="DataVencimento" value="@D(Model.DataVencimento)" class="form-control" required readonly="@travado" />
+                        <div class="text-xs text-muted mt-1">Quando o dinheiro deve @(receber ? "entrar" : "sair") (fluxo projetado).</div>
+                    </div>
+                    <div>
+                        <label class="form-label">Emissão</label>
+                        <input type="date" name="DataEmissao" value="@D(Model.DataEmissao)" class="form-control" />
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header"><span class="card-title">@(receber ? "Recebimento" : "Pagamento")</span></div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label">Conta bancária @(receber ? "de destino" : "de saída")</label>
+                        @if (pago)
+                        {
+                            <input type="hidden" name="ContaBancariaId" value="@Model.ContaBancariaId" />
+                            <input type="hidden" name="FormaPagamento" value="@Model.FormaPagamento" />
+                        }
+                        <select asp-for="ContaBancariaId" class="form-select" disabled="@pago" id="selConta">
+                            <option value="">A definir</option>
+                            @foreach (var c in contas) { <option value="@c.Id" selected="@(Model.ContaBancariaId == c.Id)">@c.Nome@(c.Ativa ? "" : " (desativada)")</option> }
+                        </select>
+                        @if (contas.Count == 0)
+                        {
+                            <div class="text-xs mt-1"><a asp-controller="ContasBancarias" asp-action="Form" target="_blank">+ Cadastrar conta bancária</a></div>
+                        }
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Forma de @(receber ? "recebimento" : "pagamento")</label>
+                        <select asp-for="FormaPagamento" class="form-select" disabled="@pago">
+                            <option value="">Não informada</option>
+                            @foreach (var fp in Enum.GetValues<MeioPagamento>()) { <option value="@fp" selected="@(Model.FormaPagamento == fp)">@TextosFinanceiro.Forma(fp)</option> }
+                        </select>
+                    </div>
+                    @if (novo)
+                    {
+                        <div class="form-check" id="blocoJaPago">
+                            <input class="form-check-input" type="checkbox" name="JaPago" value="true" id="jaPago" checked="@Model.JaPago" />
+                            <label class="form-check-label" for="jaPago">Já foi @(receber ? "recebido" : "pago")</label>
+                        </div>
+                        <div class="mt-2 d-none" id="blocoDataPagamento">
+                            <label class="form-label text-sm">Data do @(receber ? "recebimento" : "pagamento") *</label>
+                            <input type="date" name="DataPagamento" value="@D(Model.DataPagamento)" class="form-control" />
+                            <div class="text-xs text-muted mt-1">Exige a conta bancária.</div>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <button type="submit" class="btn btn-@cor w-100 py-2" id="btnSalvar"><i class="bi bi-check-lg me-1"></i> Salvar</button>
+        </div>
+    </div>
+</form>
+
+@section Scripts {
+<script>
+(() => {
+    const ler = v => {
+        v = (v || '').replace(/[R$\s]/g, '');
+        if (v.includes(',')) v = v.replace(/\./g, '').replace(',', '.');
+        else if ((v.match(/\./g) || []).length > 1 || /\.\d{3}$/.test(v)) v = v.replace(/\./g, '');
+        const n = parseFloat(v); return isNaN(n) ? 0 : n;
+    };
+    const fmt = n => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    const valor = document.getElementById('Valor'), desc = document.getElementById('Desconto'), juros = document.getElementById('Juros');
+    const total = document.getElementById('totalCalc'), parcelas = document.getElementById('NumeroParcelas'), info = document.getElementById('infoParcela');
+    function recalcular() {
+        const t = ler(valor.value) - ler(desc?.value) + ler(juros?.value);
+        total.textContent = fmt(t);
+        if (info && parcelas) { const n = parseInt(parcelas.value) || 1; info.textContent = n > 1 ? `${n} parcelas de aprox. ${fmt(ler(valor.value) / n)}` : ''; }
+    }
+    document.querySelectorAll('.campo-dinheiro').forEach(i => {
+        i.addEventListener('input', recalcular);
+        i.addEventListener('blur', () => { if (i.value.trim() !== '' && !i.readOnly) i.value = ler(i.value).toFixed(2).replace('.', ','); recalcular(); });
+    });
+    parcelas?.addEventListener('input', recalcular);
+
+    const modo = () => document.querySelector('input[name=Modo]:checked')?.value || 'normal';
+    function alternar() {
+        const m = modo();
+        document.getElementById('blocoParcelado')?.classList.toggle('d-none', m !== 'parcelado');
+        document.getElementById('blocoFixo')?.classList.toggle('d-none', m !== 'fixo');
+        document.querySelectorAll('.bloco-ajustes').forEach(b => b.classList.toggle('d-none', m !== 'normal'));
+        document.getElementById('blocoJaPago')?.classList.toggle('d-none', m !== 'normal');
+        const ja = document.getElementById('jaPago');
+        if (ja && m !== 'normal') ja.checked = false;
+        document.getElementById('blocoDataPagamento')?.classList.toggle('d-none', !(ja?.checked && m === 'normal'));
+    }
+    document.querySelectorAll('input[name=Modo]').forEach(r => r.addEventListener('change', alternar));
+    document.getElementById('jaPago')?.addEventListener('change', alternar);
+
+    // Contratos do cliente selecionado
+    const selCli = document.getElementById('selCliente'), selCtr = document.getElementById('selContrato');
+    function filtrarContratos() {
+        const cli = selCli?.value;
+        selCtr?.querySelectorAll('option[data-cliente]').forEach(o => { o.hidden = !!cli && o.dataset.cliente !== cli; });
+        if (selCtr?.selectedOptions[0]?.hidden) selCtr.value = '';
+    }
+    selCli?.addEventListener('change', filtrarContratos);
+
+    document.getElementById('formLancamento').addEventListener('submit', ev => {
+        const f = ev.target;
+        if (!f.checkValidity()) { ev.preventDefault(); f.classList.add('was-validated'); return; }
+        if (ler(valor.value) <= 0) { ev.preventDefault(); valor.classList.add('is-invalid'); valor.focus(); return; }
+        const b = document.getElementById('btnSalvar'); b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Salvando...';
+    });
+
+    alternar(); filtrarContratos(); recalcular();
+})();
+</script>
+}

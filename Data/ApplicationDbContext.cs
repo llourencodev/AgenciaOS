@@ -38,6 +38,12 @@ public partial class ApplicationDbContext : IdentityDbContext<Usuario>, IDataPro
     public DbSet<Tarefa> Tarefas => Set<Tarefa>();
     public DbSet<Arquivo> Arquivos => Set<Arquivo>();
     public DbSet<Financeiro> Financeiros => Set<Financeiro>();
+    public DbSet<CategoriaFinanceira> CategoriasFinanceiras => Set<CategoriaFinanceira>();
+    public DbSet<CentroCusto> CentrosCusto => Set<CentroCusto>();
+    public DbSet<Fornecedor> Fornecedores => Set<Fornecedor>();
+    public DbSet<ContaBancaria> ContasBancarias => Set<ContaBancaria>();
+    public DbSet<HistoricoFinanceiro> HistoricosFinanceiros => Set<HistoricoFinanceiro>();
+    public DbSet<AnexoFinanceiro> AnexosFinanceiros => Set<AnexoFinanceiro>();
     public DbSet<Notificacao> Notificacoes => Set<Notificacao>();
     public DbSet<DataComemorativa> DatasComemorativas => Set<DataComemorativa>();
     public DbSet<Contrato> Contratos => Set<Contrato>();
@@ -83,6 +89,7 @@ public partial class ApplicationDbContext : IdentityDbContext<Usuario>, IDataPro
         {
             e.Property(u => u.Nome).HasMaxLength(100);
             e.Property(u => u.Sobrenome).HasMaxLength(100);
+            e.Property(u => u.PermissoesFinanceiro).HasMaxLength(300);
         });
 
         builder.Entity<Conteudo>(e =>
@@ -134,6 +141,85 @@ public partial class ApplicationDbContext : IdentityDbContext<Usuario>, IDataPro
             e.Property(f => f.Valor).HasPrecision(18, 2);
             e.HasOne(f => f.CriadoPor).WithMany().HasForeignKey(f => f.CriadoPorId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(f => f.Responsavel).WithMany().HasForeignKey(f => f.ResponsavelId).OnDelete(DeleteBehavior.NoAction);
+
+            // Estrutura financeira (Etapa 2)
+            e.Property(f => f.Desconto).HasPrecision(18, 2);
+            e.Property(f => f.Juros).HasPrecision(18, 2);
+            e.Property(f => f.NumeroDocumento).HasMaxLength(60);
+            e.Property(f => f.MotivoCancelamento).HasMaxLength(500);
+            e.Property(f => f.CanceladoPorId).HasMaxLength(450);
+            e.Property(f => f.FormaPagamento).HasConversion<string>().HasMaxLength(30);
+            e.Property(f => f.Versao).IsConcurrencyToken();
+            // Cadastros referenciados não são apagados enquanto houver título (só desativados)
+            e.HasOne(f => f.CategoriaFinanceira).WithMany().HasForeignKey(f => f.CategoriaFinanceiraId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(f => f.CentroCusto).WithMany().HasForeignKey(f => f.CentroCustoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(f => f.Fornecedor).WithMany().HasForeignKey(f => f.FornecedorId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(f => f.ContaBancaria).WithMany().HasForeignKey(f => f.ContaBancariaId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(f => f.Contrato).WithMany().HasForeignKey(f => f.ContratoId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(f => new { f.AgenciaId, f.Tipo, f.DataVencimento });
+            e.HasIndex(f => new { f.AgenciaId, f.Tipo, f.DataCompetencia });
+            e.HasIndex(f => f.GrupoParcelamentoId);
+        });
+
+        builder.Entity<CategoriaFinanceira>(e =>
+        {
+            e.Property(c => c.Nome).HasMaxLength(100);
+            e.Property(c => c.Tipo).HasConversion<string>().HasMaxLength(10);
+            e.Property(c => c.GrupoDre).HasConversion<string>().HasMaxLength(40);
+            e.HasOne(c => c.CategoriaPai).WithMany(c => c.Subcategorias).HasForeignKey(c => c.CategoriaPaiId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(c => new { c.AgenciaId, c.Tipo, c.Nome }).IsUnique();
+        });
+
+        builder.Entity<CentroCusto>(e =>
+        {
+            e.Property(c => c.Nome).HasMaxLength(100);
+            e.Property(c => c.Codigo).HasMaxLength(20);
+            e.Property(c => c.Descricao).HasMaxLength(300);
+            e.HasIndex(c => new { c.AgenciaId, c.Nome }).IsUnique();
+        });
+
+        builder.Entity<Fornecedor>(e =>
+        {
+            e.Property(f => f.Nome).HasMaxLength(150);
+            e.Property(f => f.Documento).HasMaxLength(18);
+            e.Property(f => f.Email).HasMaxLength(256);
+            e.Property(f => f.Telefone).HasMaxLength(30);
+            e.Property(f => f.Contato).HasMaxLength(100);
+            e.Property(f => f.ChavePix).HasMaxLength(150);
+            e.Property(f => f.Observacoes).HasMaxLength(1000);
+            e.HasIndex(f => new { f.AgenciaId, f.Nome });
+        });
+
+        builder.Entity<ContaBancaria>(e =>
+        {
+            e.Property(c => c.Nome).HasMaxLength(100);
+            e.Property(c => c.Instituicao).HasMaxLength(100);
+            e.Property(c => c.CodigoBanco).HasMaxLength(10);
+            e.Property(c => c.AgenciaNumero).HasMaxLength(20);
+            e.Property(c => c.NumeroConta).HasMaxLength(30);
+            e.Property(c => c.Tipo).HasConversion<string>().HasMaxLength(20);
+            e.Property(c => c.SaldoInicial).HasPrecision(18, 2);
+        });
+
+        builder.Entity<HistoricoFinanceiro>(e =>
+        {
+            e.HasOne(h => h.Financeiro).WithMany(f => f.Historico).HasForeignKey(h => h.FinanceiroId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(h => h.UsuarioId).HasMaxLength(450);
+            e.Property(h => h.UsuarioNome).HasMaxLength(200);
+            e.Property(h => h.Acao).HasMaxLength(60);
+            e.Property(h => h.Detalhes).HasMaxLength(4000);
+            e.HasIndex(h => new { h.FinanceiroId, h.Quando });
+        });
+
+        builder.Entity<AnexoFinanceiro>(e =>
+        {
+            e.HasOne(a => a.Financeiro).WithMany(f => f.Anexos).HasForeignKey(a => a.FinanceiroId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(a => a.NomeOriginal).HasMaxLength(255);
+            e.Property(a => a.ChaveArmazenamento).HasMaxLength(500);
+            e.Property(a => a.Provedor).HasMaxLength(20);
+            e.Property(a => a.TipoMime).HasMaxLength(150);
+            e.Property(a => a.HashSha256).HasMaxLength(64);
+            e.Property(a => a.EnviadoPorId).HasMaxLength(450);
         });
 
         builder.Entity<Cliente>(e =>

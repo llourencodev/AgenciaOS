@@ -1,0 +1,42 @@
+@model AgenciaOS.Models.ContaBancaria
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Nova conta bancária" : "Editar conta bancária";
+}
+<div class="page-header">
+    <div><h1><i class="bi bi-bank me-2 text-primary"></i>@ViewData["Title"]</h1><p>Campos com * são obrigatórios.</p></div>
+    <a asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
+</div>
+@if (ViewData["Erro"] is string erro) { <div class="alert alert-danger">@erro</div> }
+<div class="card" style="max-width:820px;">
+    <div class="card-body">
+        <form method="post" asp-action="Salvar">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@Model.Id" />
+            <div class="row g-3">
+                <div class="col-md-6"><label class="form-label">Nome da conta *</label><input name="nome" value="@Model.Nome" class="form-control" maxlength="100" required placeholder="Ex.: Itaú PJ, Caixa da agência" /></div>
+                <div class="col-md-6">
+                    <label class="form-label">Tipo</label>
+                    <select name="tipo" class="form-select">
+                        @foreach (var t in Enum.GetValues<TipoContaBancaria>()) { <option value="@t" selected="@(Model.Tipo == t)">@TextosFinanceiro.TipoConta(t)</option> }
+                    </select>
+                </div>
+                <div class="col-md-6"><label class="form-label">Instituição</label><input name="instituicao" value="@Model.Instituicao" class="form-control" maxlength="100" /></div>
+                <div class="col-md-2"><label class="form-label">Código</label><input name="codigoBanco" value="@Model.CodigoBanco" class="form-control" maxlength="10" placeholder="341" /></div>
+                <div class="col-md-2"><label class="form-label">Agência</label><input name="agenciaNumero" value="@Model.AgenciaNumero" class="form-control" maxlength="20" /></div>
+                <div class="col-md-2"><label class="form-label">Conta</label><input name="numeroConta" value="@Model.NumeroConta" class="form-control" maxlength="30" /></div>
+                <div class="col-md-4">
+                    <label class="form-label">Saldo inicial *</label>
+                    <div class="input-group"><span class="input-group-text">R$</span><input name="saldoInicial" value="@(ViewData["SaldoInicialTexto"] ?? "0,00")" class="form-control text-end" inputmode="decimal" /></div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Data do saldo inicial *</label>
+                    <input type="date" name="dataSaldoInicial" value="@Model.DataSaldoInicial.ToString("yyyy-MM-dd")" class="form-control" required />
+                </div>
+                <div class="col-12 text-xs text-muted">Pagamentos e recebimentos a partir desta data entram no saldo da conta. Depois que a conta tiver movimentação, saldo e data iniciais ficam travados.</div>
+            </div>
+            <button class="btn btn-primary px-4 mt-3"><i class="bi bi-check-lg me-1"></i> Salvar</button>
+        </form>
+    </div>
+</div>

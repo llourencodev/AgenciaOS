@@ -1,0 +1,27 @@
+@model AgenciaOS.Models.Fornecedor
+@{
+    ViewData["Title"] = Model.Id == 0 ? "Novo fornecedor" : "Editar fornecedor";
+}
+<div class="page-header">
+    <div><h1><i class="bi bi-truck me-2 text-primary"></i>@ViewData["Title"]</h1><p>Campos com * são obrigatórios.</p></div>
+    <a asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
+</div>
+@if (ViewData["Erro"] is string erro) { <div class="alert alert-danger">@erro</div> }
+<div class="card" style="max-width:820px;">
+    <div class="card-body">
+        <form method="post" asp-action="Salvar">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@Model.Id" />
+            <div class="row g-3">
+                <div class="col-md-8"><label class="form-label">Nome / razão social *</label><input name="nome" value="@Model.Nome" class="form-control" maxlength="150" required /></div>
+                <div class="col-md-4"><label class="form-label">CPF/CNPJ</label><input name="documento" value="@Model.Documento" class="form-control" maxlength="18" /></div>
+                <div class="col-md-4"><label class="form-label">Contato</label><input name="contato" value="@Model.Contato" class="form-control" maxlength="100" /></div>
+                <div class="col-md-4"><label class="form-label">E-mail</label><input name="email" type="email" value="@Model.Email" class="form-control" maxlength="256" /></div>
+                <div class="col-md-4"><label class="form-label">Telefone</label><input name="telefone" value="@Model.Telefone" class="form-control" maxlength="30" /></div>
+                <div class="col-md-6"><label class="form-label">Chave PIX</label><input name="chavePix" value="@Model.ChavePix" class="form-control" maxlength="150" /></div>
+                <div class="col-12"><label class="form-label">Observações</label><textarea name="observacoes" class="form-control" rows="2" maxlength="1000">@Model.Observacoes</textarea></div>
+            </div>
+            <button class="btn btn-primary px-4 mt-3"><i class="bi bi-check-lg me-1"></i> Salvar</button>
+        </form>
+    </div>
+</div>

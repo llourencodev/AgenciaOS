@@ -1,0 +1,80 @@
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@{
+    var receber = (bool)ViewData["Receber"]!;
+    var contas = ViewData["Contas"] as List<ContaBancaria> ?? [];
+    var returnUrl = ViewData["ReturnUrl"] as string;
+}
+<!-- Baixa total do título. Pagamento parcial e baixa em lote chegam na Etapa 3. -->
+<div class="modal fade" id="baixaModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="post" asp-controller="Financeiro" asp-action="Baixar" id="baixaForm">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" id="baixaId" />
+                <input type="hidden" name="returnUrl" value="@returnUrl" />
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-check2-circle me-2 text-@(receber ? "success" : "danger")"></i>Registrar @(receber ? "recebimento" : "pagamento")</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3 p-3 rounded" style="background:#f8f9fa;">
+                        <div class="fw-600" id="baixaDescricao"></div>
+                        <div class="text-sm text-muted">Valor: <span class="fw-700" id="baixaValor"></span></div>
+                    </div>
+                    @if (contas.Count == 0)
+                    {
+                        <div class="alert alert-warning text-sm mb-0">
+                            Cadastre uma conta bancária antes de registrar @(receber ? "recebimentos" : "pagamentos"): é nela que o dinheiro entra ou sai.
+                            <a asp-controller="ContasBancarias" asp-action="Form">Cadastrar conta</a>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="row g-3">
+                            <div class="col-6">
+                                <label class="form-label">Data do @(receber ? "recebimento" : "pagamento") *</label>
+                                <input type="date" name="data" class="form-control" value="@DataFinanceira.Hoje.ToString("yyyy-MM-dd")" required />
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label">Conta bancária *</label>
+                                <select name="contaBancariaId" id="baixaConta" class="form-select" required>
+                                    <option value="">Selecione</option>
+                                    @foreach (var c in contas) { <option value="@c.Id">@c.Nome</option> }
+                                </select>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">Forma</label>
+                                <select name="forma" id="baixaForma" class="form-select">
+                                    <option value="">Não informada</option>
+                                    @foreach (var fp in Enum.GetValues<MeioPagamento>()) { <option value="@fp">@TextosFinanceiro.Forma(fp)</option> }
+                                </select>
+                            </div>
+                        </div>
+                        <div class="text-xs text-muted mt-3">O valor total do título é liquidado nesta data. Para corrigir depois, use "Estornar baixa" nos detalhes do lançamento.</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    @if (contas.Count > 0)
+                    {
+                        <button type="submit" class="btn btn-@(receber ? "success" : "danger") px-4"><i class="bi bi-check-lg me-1"></i> Confirmar</button>
+                    }
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<script>
+document.getElementById('baixaModal')?.addEventListener('show.bs.modal', ev => {
+    const b = ev.relatedTarget; if (!b) return;
+    document.getElementById('baixaId').value = b.dataset.id;
+    document.getElementById('baixaDescricao').textContent = b.dataset.descricao;
+    document.getElementById('baixaValor').textContent = b.dataset.valor;
+    const conta = document.getElementById('baixaConta'); if (conta && b.dataset.conta) conta.value = b.dataset.conta;
+    const forma = document.getElementById('baixaForma'); if (forma) forma.value = b.dataset.forma || '';
+});
+document.getElementById('baixaForm')?.addEventListener('submit', ev => {
+    const btn = ev.target.querySelector('button[type=submit]'); if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Registrando...'; }
+});
+</script>

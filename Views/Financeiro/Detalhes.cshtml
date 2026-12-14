@@ -1,0 +1,248 @@
+@model AgenciaOS.Models.Financeiro
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@inject AcessoFinanceiro Acesso
+@{
+    var receber = Model.Tipo == TipoFinanceiro.Entrada;
+    ViewData["Title"] = (receber ? "Conta a receber" : "Conta a pagar") + " · " + Model.Descricao;
+    var perms = await Acesso.PermissoesAsync(User);
+    var cor = receber ? "success" : "danger";
+    var st = Model.Status;
+    var contas = ViewData["Contas"] as List<ContaBancaria> ?? [];
+    var returnUrl = Url.Action("Detalhes", new { id = Model.Id });
+    string D(DateTime? d) => d?.ToString("dd/MM/yyyy") ?? "—";
+}
+
+<div class="page-header">
+    <div>
+        <h1 class="@(Model.Cancelado ? "text-decoration-line-through text-muted" : "")">@Model.Descricao</h1>
+        <p>
+            @(receber ? "Conta a receber" : "Conta a pagar") nº @Model.Id
+            · <span class="badge @TextosFinanceiro.ClasseStatus(st)">@TextosFinanceiro.Status(st, Model.Tipo)</span>
+            @if (Model.DescricaoParcela != null) { <span class="badge bg-secondary ms-1">@Model.DescricaoParcela</span> }
+        </p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a asp-action="@(receber ? "ContasReceber" : "ContasPagar")" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
+        @if (!Model.Cancelado && perms.Contains(PermissoesFinanceiras.Editar))
+        {
+            <a asp-action="Editar" asp-route-id="@Model.Id" class="btn btn-outline-primary"><i class="bi bi-pencil me-1"></i> Editar</a>
+        }
+        @if (!Model.Pago && !Model.Cancelado && perms.Contains(PermissoesFinanceiras.Baixar))
+        {
+            <button type="button" class="btn btn-@cor" data-bs-toggle="modal" data-bs-target="#baixaModal"
+                    data-id="@Model.Id" data-descricao="@Model.Descricao" data-valor="@Dinheiro.Formatar(Model.ValorTotal)" data-conta="@Model.ContaBancariaId" data-forma="@Model.FormaPagamento">
+                <i class="bi bi-check2-circle me-1"></i> Registrar @(receber ? "recebimento" : "pagamento")
+            </button>
+        }
+        @if (perms.Contains(PermissoesFinanceiras.CancelarEstornar))
+        {
+            <div class="dropdown">
+                <button class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-three-dots"></i></button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                    @if (Model.Pago)
+                    {
+                        <li><button class="dropdown-item" data-bs-toggle="modal" data-bs-target="#estornoModal"><i class="bi bi-arrow-counterclockwise me-2"></i>Estornar baixa</button></li>
+                    }
+                    @if (!Model.Pago && !Model.Cancelado)
+                    {
+                        <li><button class="dropdown-item" data-bs-toggle="modal" data-bs-target="#cancelarModal"><i class="bi bi-x-circle me-2"></i>Cancelar lançamento</button></li>
+                    }
+                    @if (Model.Cancelado)
+                    {
+                        <li>
+                            <form method="post" asp-action="Reativar" asp-route-id="@Model.Id">
+                                @Html.AntiForgeryToken()
+                                <button class="dropdown-item"><i class="bi bi-arrow-repeat me-2"></i>Reativar lançamento</button>
+                            </form>
+                        </li>
+                    }
+                    @if (!Model.Pago && !Model.Historico.Any(h => h.Acao == "Baixa"))
+                    {
+                        <li><hr class="dropdown-divider" /></li>
+                        <li>
+                            <form method="post" asp-action="Excluir" asp-route-id="@Model.Id" onsubmit="return confirm('Excluir definitivamente este lançamento? Esta ação não pode ser desfeita.');">
+                                @Html.AntiForgeryToken()
+                                <button class="dropdown-item text-danger"><i class="bi bi-trash me-2"></i>Excluir</button>
+                            </form>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+</div>
+
+@if (Model.Cancelado)
+{
+    <div class="alert alert-secondary"><i class="bi bi-x-circle me-1"></i>Cancelado em @Model.CanceladoEm?.ToLocalTime().ToString("dd/MM/yyyy HH:mm"). Motivo: @Model.MotivoCancelamento</div>
+}
+
+<div class="row g-4">
+    <div class="col-lg-8">
+        <div class="card mb-4">
+            <div class="card-header"><span class="card-title">Dados</span></div>
+            <div class="card-body">
+                <div class="row g-3 text-sm">
+                    <div class="col-md-4"><div class="text-muted text-xs">Categoria</div><div class="fw-600">@(Model.CategoriaFinanceira?.NomeCompleto ?? "—")</div></div>
+                    <div class="col-md-4"><div class="text-muted text-xs">Centro de custo</div><div class="fw-600">@(Model.CentroCusto?.Nome ?? "—")</div></div>
+                    <div class="col-md-4"><div class="text-muted text-xs">Nº documento</div><div class="fw-600">@(Model.NumeroDocumento ?? "—")</div></div>
+                    @if (!receber)
+                    {
+                        <div class="col-md-4"><div class="text-muted text-xs">Fornecedor</div><div class="fw-600">@(Model.Fornecedor?.Nome ?? "—")</div></div>
+                    }
+                    <div class="col-md-4"><div class="text-muted text-xs">Cliente</div><div class="fw-600">
+                        @if (Model.Cliente != null) { <a asp-controller="Clientes" asp-action="Details" asp-route-id="@Model.ClienteId">@Model.Cliente.NomeEmpresa</a> } else { <text>—</text> }
+                    </div></div>
+                    <div class="col-md-4"><div class="text-muted text-xs">Contrato</div><div class="fw-600">
+                        @if (Model.Contrato != null) { <a asp-controller="Contratos" asp-action="Details" asp-route-id="@Model.ContratoId">@Model.Contrato.Titulo</a> } else { <text>—</text> }
+                    </div></div>
+                    <div class="col-md-4"><div class="text-muted text-xs">Responsável</div><div class="fw-600">@(Model.Responsavel?.NomeCompleto ?? "—")</div></div>
+                    <div class="col-md-4"><div class="text-muted text-xs">Criado por</div><div class="fw-600">@(Model.CriadoPor?.NomeCompleto ?? "—") em @Model.CriadoEm.ToLocalTime().ToString("dd/MM/yyyy")</div></div>
+                    @if (!string.IsNullOrWhiteSpace(Model.Observacoes))
+                    {
+                        <div class="col-12"><div class="text-muted text-xs">Observações</div><div style="white-space:pre-line;">@Model.Observacoes</div></div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header">
+                <span class="card-title"><i class="bi bi-paperclip me-1"></i>Comprovantes e documentos</span>
+            </div>
+            <div class="card-body">
+                @if (Model.Anexos.Any())
+                {
+                    <ul class="list-unstyled mb-3">
+                        @foreach (var a in Model.Anexos)
+                        {
+                            <li class="d-flex justify-content-between align-items-center py-2 border-bottom">
+                                <a asp-action="Anexo" asp-route-id="@a.Id" target="_blank" class="text-sm"><i class="bi bi-file-earmark me-1"></i>@a.NomeOriginal</a>
+                                <span class="d-flex align-items-center gap-2">
+                                    <span class="text-xs text-muted">@(a.TamanhoBytes / 1024) KB · @a.CriadoEm.ToLocalTime().ToString("dd/MM/yyyy")</span>
+                                    @if (!Model.Pago && perms.Contains(PermissoesFinanceiras.Editar))
+                                    {
+                                        <form method="post" asp-action="RemoverAnexo" asp-route-id="@a.Id" onsubmit="return confirm('Remover este anexo?');">
+                                            @Html.AntiForgeryToken()
+                                            <button class="btn btn-xs btn-outline-danger"><i class="bi bi-trash"></i></button>
+                                        </form>
+                                    }
+                                </span>
+                            </li>
+                        }
+                    </ul>
+                }
+                else
+                {
+                    <p class="text-sm text-muted">Nenhum anexo.</p>
+                }
+                @if (!Model.Cancelado && perms.Contains(PermissoesFinanceiras.Editar))
+                {
+                    <form method="post" asp-action="Anexar" asp-route-id="@Model.Id" enctype="multipart/form-data" class="d-flex gap-2 flex-wrap">
+                        @Html.AntiForgeryToken()
+                        <input type="file" name="arquivo" class="form-control form-control-sm" style="max-width:340px;" required
+                               accept="@string.Join(",", FinanceiroService.ExtensoesAnexo.Where(e => e != ".xml"))" />
+                        <button class="btn btn-sm btn-outline-primary"><i class="bi bi-upload me-1"></i>Enviar</button>
+                        <span class="text-xs text-muted align-self-center">PDF, imagem, planilha ou documento · até @(FinanceiroService.TamanhoMaximoAnexo / 1024 / 1024) MB</span>
+                    </form>
+                }
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span class="card-title"><i class="bi bi-clock-history me-1"></i>Histórico</span></div>
+            <div class="card-body p-0">
+                @foreach (var h in Model.Historico)
+                {
+                    <div class="px-4 py-3 border-bottom">
+                        <div class="d-flex justify-content-between">
+                            <span class="fw-600 text-sm">@h.Acao</span>
+                            <span class="text-xs text-muted">@h.Quando.ToLocalTime().ToString("dd/MM/yyyy HH:mm") · @(h.UsuarioNome ?? "sistema")</span>
+                        </div>
+                        @if (!string.IsNullOrEmpty(h.Detalhes)) { <div class="text-sm text-muted mt-1">@h.Detalhes</div> }
+                    </div>
+                }
+                @if (!Model.Historico.Any())
+                {
+                    <div class="p-4 text-sm text-muted">Lançamento anterior ao histórico (criado antes do novo financeiro).</div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="card mb-4" style="border-top:3px solid var(--@cor);">
+            <div class="card-body">
+                <div class="d-flex justify-content-between text-sm mb-1"><span>Valor original</span><span>@Dinheiro.Formatar(Model.Valor)</span></div>
+                <div class="d-flex justify-content-between text-sm mb-1"><span>Desconto</span><span>− @Dinheiro.Formatar(Model.Desconto)</span></div>
+                <div class="d-flex justify-content-between text-sm mb-2"><span>Juros / multa</span><span>+ @Dinheiro.Formatar(Model.Juros)</span></div>
+                <div class="d-flex justify-content-between border-top pt-2"><span class="fw-700">Total</span><span class="fw-800 fs-5 text-@cor">@Dinheiro.Formatar(Model.ValorTotal)</span></div>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-header"><span class="card-title">Competência, previsão e realização</span></div>
+            <div class="card-body text-sm">
+                <div class="mb-3">
+                    <div class="text-muted text-xs">Competência (DRE)</div>
+                    @{ var compTxt = Model.DataCompetencia.ToString("MMMM 'de' yyyy", DataFinanceira.PtBr); }
+                    <div class="fw-700">@(char.ToUpper(compTxt[0]) + compTxt[1..])</div>
+                    <div class="text-xs text-muted">@D(Model.DataCompetencia)</div>
+                </div>
+                <div class="mb-3">
+                    <div class="text-muted text-xs">Vencimento (previsão de caixa)</div>
+                    <div class="fw-700 @(st == StatusTitulo.Vencido ? "text-danger" : "")">@D(Model.DataVencimento)</div>
+                </div>
+                <div class="mb-3">
+                    <div class="text-muted text-xs">@(receber ? "Recebimento" : "Pagamento") (realização)</div>
+                    <div class="fw-700">@(Model.Pago ? D(Model.DataPagamento) : "Ainda não " + (receber ? "recebido" : "pago"))</div>
+                </div>
+                <div class="mb-3"><div class="text-muted text-xs">Emissão</div><div>@D(Model.DataEmissao)</div></div>
+                <div class="mb-3"><div class="text-muted text-xs">Conta bancária</div><div>@(Model.ContaBancaria?.Nome ?? "A definir")</div></div>
+                <div><div class="text-muted text-xs">Forma</div><div>@(Model.FormaPagamento is { } fp ? TextosFinanceiro.Forma(fp) : "Não informada")</div></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@await Html.PartialAsync("_BaixaModal", new ViewDataDictionary(ViewData) { ["ReturnUrl"] = returnUrl, ["Receber"] = receber, ["Contas"] = contas })
+
+<div class="modal fade" id="estornoModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="post" asp-action="EstornarBaixa" asp-route-id="@Model.Id">
+                @Html.AntiForgeryToken()
+                <div class="modal-header"><h5 class="modal-title">Estornar baixa</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                <div class="modal-body">
+                    <p class="text-sm">O lançamento volta a ficar em aberto. O registro da baixa e do estorno fica no histórico.</p>
+                    <label class="form-label">Motivo *</label>
+                    <textarea name="motivo" class="form-control" rows="2" required maxlength="500"></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Voltar</button>
+                    <button class="btn btn-warning">Estornar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="cancelarModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="post" asp-action="Cancelar" asp-route-id="@Model.Id">
+                @Html.AntiForgeryToken()
+                <div class="modal-header"><h5 class="modal-title">Cancelar lançamento</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                <div class="modal-body">
+                    <p class="text-sm">O lançamento deixa de contar nos totais e relatórios, mas continua registrado com o motivo.</p>
+                    <label class="form-label">Motivo *</label>
+                    <textarea name="motivo" class="form-control" rows="2" required maxlength="500"></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Voltar</button>
+                    <button class="btn btn-danger">Cancelar lançamento</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

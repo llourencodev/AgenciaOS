@@ -1,6 +1,7 @@
 @inject AgenciaOS.Data.ApplicationDbContext _db
 @inject Microsoft.AspNetCore.Identity.UserManager<AgenciaOS.Models.Usuario> _userMgr
 @inject AgenciaOS.Services.Tenancy.TenantContext _tenant
+@inject AgenciaOS.Services.Financeiro.AcessoFinanceiro _acessoFin
 @using Microsoft.EntityFrameworkCore
 @functions {
     static string HexToRgb(string hex) {
@@ -25,6 +26,11 @@
     var _abas        = _currentUser?.AbasPermitidas?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
     bool TemAcesso(string aba) => !_abas.Any() || User.IsInRole("Admin") || _abas.Contains(aba);
     string ctrl = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
+    string acaoAtual = ViewContext.RouteData.Values["action"]?.ToString() ?? "";
+    var _finPerms = _currentUser == null ? (IReadOnlySet<string>)new HashSet<string>() : await _acessoFin.PermissoesAsync(User);
+    bool VerFinanceiro = (User.IsInRole("Admin") || User.IsInRole("Equipe")) && TemAcesso("Financeiro") && _finPerms.Contains(AgenciaOS.Models.PermissoesFinanceiras.Visualizar);
+    // Títulos (detalhe/edição) ficam marcados no item da lista do mesmo tipo
+    bool FinAtivo(string acao) => ctrl == "Financeiro" && acaoAtual == acao;
 }
 <!DOCTYPE html>
 <html lang="pt-BR" data-bs-theme="light">
@@ -130,14 +136,41 @@
                         <span class="nav-label">Tarefas</span>
                     </a>
                 }
-                @if ((User.IsInRole("Admin") || User.IsInRole("Equipe")) && TemAcesso("Financeiro"))
-                {
-                    <a asp-controller="Financeiro" asp-action="Index" class="nav-link-item @(ctrl=="Financeiro"?"active":"")">
-                        <span class="nav-icon ni-green"><i class="bi bi-bar-chart-line-fill"></i></span>
-                        <span class="nav-label">Financeiro</span>
-                    </a>
-                }
             </div>
+
+            @if (VerFinanceiro)
+            {
+                <div class="nav-group">
+                    <div class="nav-group-label">Financeiro</div>
+                    <a asp-controller="Financeiro" asp-action="Index" class="nav-link-item @(FinAtivo("Index")?"active":"")">
+                        <span class="nav-icon ni-green"><i class="bi bi-bar-chart-line-fill"></i></span>
+                        <span class="nav-label">Visão geral</span>
+                    </a>
+                    <a asp-controller="Financeiro" asp-action="ContasPagar" class="nav-link-item @(FinAtivo("ContasPagar")?"active":"")">
+                        <span class="nav-icon ni-red"><i class="bi bi-arrow-up-circle-fill"></i></span>
+                        <span class="nav-label">Contas a pagar</span>
+                    </a>
+                    <a asp-controller="Financeiro" asp-action="ContasReceber" class="nav-link-item @(FinAtivo("ContasReceber")?"active":"")">
+                        <span class="nav-icon ni-green"><i class="bi bi-arrow-down-circle-fill"></i></span>
+                        <span class="nav-label">Contas a receber</span>
+                    </a>
+                    <a asp-controller="ContasBancarias" asp-action="Index" class="nav-link-item @(ctrl=="ContasBancarias"?"active":"")">
+                        <span class="nav-icon ni-blue"><i class="bi bi-bank2"></i></span>
+                        <span class="nav-label">Contas bancárias</span>
+                    </a>
+                    <a asp-controller="CategoriasFinanceiras" asp-action="Index" class="nav-link-item @(ctrl=="CategoriasFinanceiras"?"active":"")">
+                        <span class="nav-icon ni-slate"><i class="bi bi-diagram-3-fill"></i></span>
+                        <span class="nav-label">Categorias e centros de custos</span>
+                    </a>
+                    @if (_finPerms.Contains(AgenciaOS.Models.PermissoesFinanceiras.Relatorios))
+                    {
+                        <a asp-controller="Financeiro" asp-action="Relatorio" class="nav-link-item @(FinAtivo("Relatorio")?"active":"")">
+                            <span class="nav-icon ni-indigo"><i class="bi bi-file-earmark-bar-graph-fill"></i></span>
+                            <span class="nav-label">Relatórios financeiros</span>
+                        </a>
+                    }
+                </div>
+            }
 
             <div class="nav-group">
                 <div class="nav-group-label">Criativo</div>
@@ -171,6 +204,13 @@
                     <a asp-controller="Clientes" asp-action="Index" class="nav-link-item @(ctrl=="Clientes"?"active":"")">
                         <span class="nav-icon ni-violet"><i class="bi bi-people-fill"></i></span>
                         <span class="nav-label">Clientes</span>
+                    </a>
+                }
+                @if (VerFinanceiro)
+                {
+                    <a asp-controller="Fornecedores" asp-action="Index" class="nav-link-item @(ctrl=="Fornecedores"?"active":"")">
+                        <span class="nav-icon ni-amber"><i class="bi bi-truck"></i></span>
+                        <span class="nav-label">Fornecedores</span>
                     </a>
                 }
                 @if ((User.IsInRole("Admin") || User.IsInRole("Equipe")) && TemAcesso("Contratos"))

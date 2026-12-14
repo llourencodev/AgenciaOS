@@ -1,4 +1,6 @@
 @using AgenciaOS.Models
+@using AgenciaOS.ViewModels
+@using AgenciaOS.Services.Financeiro
 @{
     ViewData["Title"] = "Financeiro";
     var mes      = (int)ViewData["Mes"]!;
@@ -8,6 +10,7 @@
     var lucro    = (decimal)ViewData["Lucro"]!;
     var aReceber = (decimal)ViewData["AReceber"]!;
     var aPagar   = (decimal)ViewData["APagar"]!;
+    var saldos   = ViewData["Saldos"] as List<SaldoConta> ?? [];
     var cultura  = new System.Globalization.CultureInfo("pt-BR");
     string NomeMes(int m) => new DateTime(2000, m, 1).ToString("MMMM", cultura);
 }
@@ -15,7 +18,7 @@
 <div class="page-header">
     <div>
         <h1>Financeiro</h1>
-        <p style="text-transform:capitalize;">Visão geral · @NomeMes(mes) de @ano</p>
+        <p>Visão geral · @(char.ToUpper(NomeMes(mes)[0]) + NomeMes(mes)[1..]) de @ano · recebido/pago pela data em que o dinheiro entrou ou saiu; a receber/a pagar pelo vencimento</p>
     </div>
     <div class="d-flex gap-2">
         <a asp-action="ContasReceber" class="btn btn-outline-secondary px-3">
@@ -46,35 +49,35 @@
         <div class="fin-card receita">
             <i class="bi bi-arrow-down-circle-fill fin-icon" style="color:var(--success);"></i>
             <div class="fin-value">@receita.ToString("C0", cultura)</div>
-            <div class="fin-label">Receita Recebida</div>
+            <div class="fin-label">Recebido no mês</div>
         </div>
     </div>
     <div class="col-6 col-lg">
         <div class="fin-card despesa">
             <i class="bi bi-arrow-up-circle-fill fin-icon" style="color:var(--danger);"></i>
             <div class="fin-value">@despesa.ToString("C0", cultura)</div>
-            <div class="fin-label">Despesas Pagas</div>
+            <div class="fin-label">Pago no mês</div>
         </div>
     </div>
     <div class="col-6 col-lg">
         <div class="fin-card lucro">
             <i class="bi bi-graph-up-arrow fin-icon" style="color:var(--primary);"></i>
             <div class="fin-value">@lucro.ToString("C0", cultura)</div>
-            <div class="fin-label">Lucro do Mês</div>
+            <div class="fin-label">Saldo realizado do mês</div>
         </div>
     </div>
     <div class="col-6 col-lg">
         <div class="fin-card a-receber" style="cursor:pointer;" onclick="location.href='@Url.Action("ContasReceber")'">
             <i class="bi bi-clock-history fin-icon" style="color:var(--info);"></i>
             <div class="fin-value">@aReceber.ToString("C0", cultura)</div>
-            <div class="fin-label">A Receber <i class="bi bi-arrow-right ms-1 small"></i></div>
+            <div class="fin-label">A receber (vence no mês) <i class="bi bi-arrow-right ms-1 small"></i></div>
         </div>
     </div>
     <div class="col-6 col-lg">
         <div class="fin-card a-pagar" style="cursor:pointer;" onclick="location.href='@Url.Action("ContasPagar")'">
             <i class="bi bi-exclamation-circle-fill fin-icon" style="color:var(--warning);"></i>
             <div class="fin-value">@aPagar.ToString("C0", cultura)</div>
-            <div class="fin-label">A Pagar <i class="bi bi-arrow-right ms-1 small"></i></div>
+            <div class="fin-label">A pagar (vence no mês) <i class="bi bi-arrow-right ms-1 small"></i></div>
         </div>
     </div>
 </div>
@@ -134,5 +137,34 @@
                 </div>
             </div>
         </div>
+    </div>
+</div>
+
+<!-- SALDO DAS CONTAS -->
+<div class="card mt-4">
+    <div class="card-header">
+        <span class="card-title"><i class="bi bi-bank me-2"></i>Saldo das contas bancárias</span>
+        <a asp-controller="ContasBancarias" asp-action="Index" class="btn btn-sm btn-outline-secondary">Gerenciar contas</a>
+    </div>
+    <div class="card-body p-0">
+        @if (saldos.Any())
+        {
+            <table class="table mb-0">
+                <tbody>
+                    @foreach (var sc in saldos)
+                    {
+                        <tr>
+                            <td><a asp-controller="ContasBancarias" asp-action="Detalhes" asp-route-id="@sc.Conta.Id" class="fw-600 text-reset">@sc.Conta.Nome</a> <span class="text-xs text-muted">@sc.Conta.Instituicao</span></td>
+                            <td class="text-end fw-700 @(sc.SaldoAtual < 0 ? "text-danger" : "")">@Dinheiro.Formatar(sc.SaldoAtual)</td>
+                        </tr>
+                    }
+                    <tr style="background:#fafafa;"><td class="fw-700">Total</td><td class="text-end fw-800">@Dinheiro.Formatar(saldos.Sum(x => x.SaldoAtual))</td></tr>
+                </tbody>
+            </table>
+        }
+        else
+        {
+            <div class="p-4 text-sm text-muted">Nenhuma conta bancária cadastrada. <a asp-controller="ContasBancarias" asp-action="Form">Cadastrar a primeira conta</a></div>
+        }
     </div>
 </div>

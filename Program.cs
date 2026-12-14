@@ -162,6 +162,8 @@ builder.Services.AddScoped<TenantContext>();
 builder.Services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
 builder.Services.AddScoped<AcessoService>();
 builder.Services.AddScoped<AcessoAbas>();
+builder.Services.AddScoped<AgenciaOS.Services.Financeiro.AcessoFinanceiro>();
+builder.Services.AddScoped<AgenciaOS.Services.Financeiro.FinanceiroService>();
 
 builder.Services.AddScoped<NotificacaoService>();
 builder.Services.AddScoped<AgenciaOS.Services.Suporte.SuporteService>();
