@@ -534,7 +534,11 @@ public class TestesFinanceiro(AppMultiTenant app)
                      "/Financeiro/ContasReceber?Status=parcial", "/Financeiro/ContasReceber?Base=pagamento",
                      "/FluxoCaixa", "/FluxoCaixa?Agrupamento=dia", "/FluxoCaixa?Agrupamento=semana", "/FluxoCaixa/Detalhe?de=2026-01-01&ate=2026-01-31",
                      "/Recorrencias", "/Recorrencias?situacao=todas", "/Recorrencias/Form?tipo=Entrada", "/Recorrencias/Form?tipo=Saida",
-                     "/Transferencias", "/Transferencias/Nova"
+                     "/Transferencias", "/Transferencias/Nova",
+                     "/Financeiro?mes=2&ano=2026", "/Orcamentos", "/Orcamentos?situacao=todos", "/Orcamentos/Form",
+                     "/Comissoes", "/Comissoes?status=todas", "/Comissoes/Regras", "/Comissoes/Regra",
+                     "/Dre", "/Dre?Regime=caixa&Ano=2026&MesInicio=1&MesFim=3", "/Rentabilidade", "/Rentabilidade?visao=orcamentos",
+                     "/Rentabilidade?de=2025-12&ate=2026-02"
                  })
         {
             var r = await admin.GetAsync(url);

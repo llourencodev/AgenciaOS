@@ -1,0 +1,191 @@
+@model AgenciaOS.ViewModels.OrcamentoForm
+@using AgenciaOS.Models
+@using AgenciaOS.ViewModels
+@using AgenciaOS.Services.Financeiro
+@{
+    var novo = Model.Id == 0;
+    ViewData["Title"] = novo ? "Novo projeto/campanha" : "Editar orçamento";
+    var clientes = ViewData["Clientes"] as List<Cliente> ?? [];
+    var centros = ViewData["Centros"] as List<CentroCusto> ?? [];
+    var contratos = ViewData["Contratos"] as List<Contrato> ?? [];
+    var usuarios = ViewData["Usuarios"] as List<Usuario> ?? [];
+    var categorias = (ViewData["Categorias"] as List<CategoriaFinanceira> ?? []).OrderBy(c => c.NomeCompleto).ToList();
+    var itens = Model.Itens.ToList();
+    if (!itens.Any(i => i.Tipo == TipoFinanceiro.Entrada)) itens.Add(new OrcamentoItemForm { Tipo = TipoFinanceiro.Entrada });
+    if (!itens.Any(i => i.Tipo == TipoFinanceiro.Saida)) itens.Add(new OrcamentoItemForm { Tipo = TipoFinanceiro.Saida });
+    itens = itens.OrderBy(i => i.Tipo).ToList();
+    string D(DateTime? d) => d?.ToString("yyyy-MM-dd") ?? "";
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-clipboard-data me-2 text-primary"></i>@ViewData["Title"]</h1>
+        <p>O previsto é informado aqui, por categoria. O realizado vem dos lançamentos vinculados a este projeto/campanha. Campos com * são obrigatórios.</p>
+    </div>
+    <a asp-action="@(novo ? "Index" : "Detalhes")" asp-route-id="@(novo ? null : Model.Id)" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
+</div>
+
+<form method="post" asp-action="Salvar" id="formOrcamento">
+    @Html.AntiForgeryToken()
+    <input type="hidden" asp-for="Id" />
+    <input type="hidden" asp-for="Versao" />
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="card mb-4">
+                <div class="card-header"><span class="card-title">Dados</span></div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-8">
+                            <label class="form-label" for="Nome">Nome *</label>
+                            <input asp-for="Nome" class="form-control" maxlength="200" required placeholder="Ex.: Lançamento coleção verão" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="Tipo">Tipo *</label>
+                            <select asp-for="Tipo" class="form-select">
+                                @foreach (var t in Enum.GetValues<TipoOrcamento>()) { <option value="@t">@TextosGestao.Tipo(t)</option> }
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="ClienteId">Cliente</label>
+                            <select asp-for="ClienteId" class="form-select">
+                                <option value="">Nenhum (interno)</option>
+                                @foreach (var c in clientes) { <option value="@c.Id">@c.NomeEmpresa</option> }
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="ContratoId">Contrato</label>
+                            <select asp-for="ContratoId" class="form-select">
+                                <option value="">Nenhum</option>
+                                @foreach (var c in contratos) { <option value="@c.Id">@c.Titulo · @c.Cliente?.NomeEmpresa</option> }
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="CentroCustoId">Centro de custo</label>
+                            <select asp-for="CentroCustoId" class="form-select">
+                                <option value="">Nenhum</option>
+                                @foreach (var c in centros) { <option value="@c.Id">@c.Nome</option> }
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="ResponsavelId">Responsável</label>
+                            <select asp-for="ResponsavelId" class="form-select">
+                                <option value="">Nenhum</option>
+                                @foreach (var u in usuarios) { <option value="@u.Id">@u.NomeCompleto</option> }
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="DataInicio">Início *</label>
+                            <input name="DataInicio" id="DataInicio" type="date" value="@D(Model.DataInicio)" class="form-control" required />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="DataFim">Término previsto</label>
+                            <input name="DataFim" id="DataFim" type="date" value="@D(Model.DataFim)" class="form-control" />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="Observacoes">Observações</label>
+                            <textarea asp-for="Observacoes" class="form-control" rows="2" maxlength="2000"></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header"><span class="card-title">Previsto por categoria</span></div>
+                <div class="card-body p-0">
+                    <table class="table mb-0 align-middle" id="tabelaItens">
+                        <thead><tr><th style="width:120px;">Tipo</th><th>Categoria *</th><th>Descrição</th><th style="width:150px;" class="text-end">Valor previsto (R$) *</th><th style="width:44px;"></th></tr></thead>
+                        <tbody>
+                            @for (var i = 0; i < itens.Count; i++)
+                            {
+                                var it = itens[i];
+                                <tr class="linha-item">
+                                    <td>
+                                        <select name="Itens[@i].Tipo" class="form-select form-select-sm sel-tipo" aria-label="Tipo do item">
+                                            <option value="Entrada" selected="@(it.Tipo == TipoFinanceiro.Entrada)">Receita</option>
+                                            <option value="Saida" selected="@(it.Tipo == TipoFinanceiro.Saida)">Custo</option>
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <select name="Itens[@i].CategoriaFinanceiraId" class="form-select form-select-sm sel-cat" aria-label="Categoria do item">
+                                            <option value="">Selecione</option>
+                                            @foreach (var c in categorias)
+                                            {
+                                                <option value="@c.Id" data-tipo="@c.Tipo" selected="@(it.CategoriaFinanceiraId == c.Id)">@c.NomeCompleto</option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td><input name="Itens[@i].Descricao" value="@it.Descricao" class="form-control form-control-sm" maxlength="200" aria-label="Descrição do item" /></td>
+                                    <td><input name="Itens[@i].Valor" value="@it.Valor" class="form-control form-control-sm text-end campo-valor" inputmode="decimal" placeholder="0,00" aria-label="Valor previsto" /></td>
+                                    <td><button type="button" class="btn btn-sm btn-link text-danger remover" aria-label="Remover item"><i class="bi bi-x-lg"></i></button></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    <div class="p-3 d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-success" data-novo="Entrada"><i class="bi bi-plus-lg me-1"></i>Receita</button>
+                        <button type="button" class="btn btn-sm btn-outline-danger" data-novo="Saida"><i class="bi bi-plus-lg me-1"></i>Custo</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card mb-4" style="position:sticky;top:90px;">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between mb-1 text-sm"><span>Receita prevista</span><span class="fw-700 text-success" id="totReceita">R$ 0,00</span></div>
+                    <div class="d-flex justify-content-between mb-2 text-sm"><span>Custo previsto</span><span class="fw-700 text-danger" id="totCusto">R$ 0,00</span></div>
+                    <hr />
+                    <div class="d-flex justify-content-between mb-3"><span class="fw-700">Resultado previsto</span><span class="fw-800" id="totResultado">R$ 0,00</span></div>
+                    <button type="submit" class="btn btn-primary w-100"><i class="bi bi-check-lg me-1"></i>Salvar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</form>
+
+@section Scripts {
+    <script>
+    (() => {
+        const tabela = document.querySelector('#tabelaItens tbody');
+        const brl = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        const num = s => { s = (s || '').replace(/[^\d,.-]/g, ''); if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); const n = parseFloat(s); return isNaN(n) ? 0 : n; };
+        const renumerar = () => tabela.querySelectorAll('tr').forEach((tr, i) =>
+            tr.querySelectorAll('[name]').forEach(el => el.name = el.name.replace(/Itens\[\d+\]/, `Itens[${i}]`)));
+        const filtrar = tr => {
+            const tipo = tr.querySelector('.sel-tipo').value, sel = tr.querySelector('.sel-cat');
+            sel.querySelectorAll('option[data-tipo]').forEach(o => o.hidden = o.dataset.tipo !== tipo);
+            if (sel.selectedOptions[0]?.hidden) sel.value = '';
+        };
+        const totais = () => {
+            let r = 0, c = 0;
+            tabela.querySelectorAll('tr').forEach(tr => {
+                const v = num(tr.querySelector('.campo-valor').value);
+                if (tr.querySelector('.sel-tipo').value === 'Entrada') r += v; else c += v;
+            });
+            document.getElementById('totReceita').textContent = brl(r);
+            document.getElementById('totCusto').textContent = brl(c);
+            const res = document.getElementById('totResultado');
+            res.textContent = brl(r - c);
+            res.classList.toggle('text-danger', r - c < 0);
+        };
+        tabela.addEventListener('change', e => { if (e.target.classList.contains('sel-tipo')) filtrar(e.target.closest('tr')); totais(); });
+        tabela.addEventListener('input', totais);
+        tabela.addEventListener('click', e => {
+            const b = e.target.closest('.remover');
+            if (!b) return;
+            const tr = b.closest('tr');
+            if (tabela.querySelectorAll('tr').length > 1) tr.remove(); else tr.querySelectorAll('input').forEach(i => i.value = '');
+            renumerar(); totais();
+        });
+        document.querySelectorAll('[data-novo]').forEach(b => b.addEventListener('click', () => {
+            const tr = tabela.querySelector('tr').cloneNode(true);
+            tr.querySelectorAll('input').forEach(i => i.value = '');
+            tr.querySelector('.sel-tipo').value = b.dataset.novo;
+            tr.querySelector('.sel-cat').value = '';
+            tabela.appendChild(tr);
+            filtrar(tr); renumerar(); totais();
+            tr.querySelector('.sel-cat').focus();
+        }));
+        tabela.querySelectorAll('tr').forEach(filtrar);
+        totais();
+    })();
+    </script>
+}

@@ -1,0 +1,213 @@
+@model AgenciaOS.Models.Orcamento
+@using AgenciaOS.Models
+@using AgenciaOS.ViewModels
+@using AgenciaOS.Services.Financeiro
+@inject AcessoFinanceiro Acesso
+@{
+    ViewData["Title"] = Model.Nome;
+    var perms = await Acesso.PermissoesAsync(User);
+    var a = (OrcadoRealizado)ViewData["Analise"]!;
+    var titulos = ViewData["Titulos"] as List<AgenciaOS.Models.Financeiro> ?? [];
+    var pt = DataFinanceira.PtBr;
+    string Cor(decimal v) => v < 0 ? "text-danger" : "";
+}
+<div class="page-header">
+    <div>
+        <h1>@Model.Nome</h1>
+        <p>@TextosGestao.Tipo(Model.Tipo)@(Model.Cliente != null ? " · " + Model.Cliente.NomeEmpresa : "") · @Model.DataInicio.ToString("dd/MM/yyyy") a @(Model.DataFim?.ToString("dd/MM/yyyy") ?? "sem término") · <span class="badge @TextosGestao.Classe(Model.Status)">@TextosGestao.Status(Model.Status)</span></p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
+        @if (!Model.Encerrado && perms.Contains(PermissoesFinanceiras.Lancar))
+        {
+            <a asp-controller="Financeiro" asp-action="Novo" asp-route-tipo="Entrada" asp-route-orcamentoId="@Model.Id" class="btn btn-outline-success"><i class="bi bi-plus-lg me-1"></i> Receita</a>
+            <a asp-controller="Financeiro" asp-action="Novo" asp-route-tipo="Saida" asp-route-orcamentoId="@Model.Id" class="btn btn-outline-danger"><i class="bi bi-plus-lg me-1"></i> Custo</a>
+        }
+        @if (!Model.Encerrado && perms.Contains(PermissoesFinanceiras.Editar))
+        {
+            <a asp-action="Form" asp-route-id="@Model.Id" class="btn btn-outline-primary"><i class="bi bi-pencil me-1"></i> Editar</a>
+        }
+        @if (perms.Contains(PermissoesFinanceiras.Editar) || perms.Contains(PermissoesFinanceiras.CancelarEstornar))
+        {
+            <div class="dropdown">
+                <button class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">Situação</button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                    @if (perms.Contains(PermissoesFinanceiras.Editar))
+                    {
+                        @foreach (var st in OrcamentoService.Fluxo.Where(s => s != Model.Status && s != StatusOrcamento.Cancelado))
+                        {
+                            <li>
+                                <form method="post" asp-action="Situacao" asp-route-id="@Model.Id">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="status" value="@st" />
+                                    <button class="dropdown-item">Marcar como @TextosGestao.Status(st).ToLower()</button>
+                                </form>
+                            </li>
+                        }
+                        @if (Model.Status != StatusOrcamento.Cancelado)
+                        {
+                            <li><hr class="dropdown-divider" /></li>
+                            <li><button class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#modalCancelar">Cancelar projeto/campanha</button></li>
+                        }
+                    }
+                    @if (perms.Contains(PermissoesFinanceiras.CancelarEstornar) && !titulos.Any())
+                    {
+                        <li>
+                            <form method="post" asp-action="Excluir" asp-route-id="@Model.Id" onsubmit="return confirm('Excluir este projeto/campanha? Não há lançamentos vinculados.');">
+                                @Html.AntiForgeryToken()
+                                <button class="dropdown-item text-danger">Excluir</button>
+                            </form>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="card text-center py-3 px-2 h-100" style="border-top:3px solid var(--success);">
+            <div class="fw-800 fs-5 text-success">@Dinheiro.Formatar(a.ReceitaRealizada)</div>
+            <div class="text-muted small">Receita realizada · previsto @Dinheiro.Formatar(a.ReceitaPrevista)</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card text-center py-3 px-2 h-100" style="border-top:3px solid #ef4444;">
+            <div class="fw-800 fs-5 @(a.CustoEstourado ? "text-danger" : "")">@Dinheiro.Formatar(a.CustoRealizado)</div>
+            <div class="text-muted small">Custo realizado · previsto @Dinheiro.Formatar(a.CustoPrevisto)</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card text-center py-3 px-2 h-100" style="border-top:3px solid #8b5cf6;">
+            <div class="fw-800 fs-5" style="color:#8b5cf6;">@Dinheiro.Formatar(a.Comissoes)</div>
+            <div class="text-muted small">Comissões sobre os recebimentos</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card text-center py-3 px-2 h-100" style="border-top:3px solid var(--primary);">
+            <div class="fw-800 fs-5 @Cor(a.ResultadoRealizado)" style="@(a.ResultadoRealizado < 0 ? "" : "color:var(--primary);")">@Dinheiro.Formatar(a.ResultadoRealizado)</div>
+            <div class="text-muted small">Resultado@(a.Margem is { } mg ? $" · margem {mg.ToString("0.#", pt)}%" : "") · previsto @Dinheiro.Formatar(a.ResultadoPrevisto)</div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><span class="card-title">Orçado x realizado</span><span class="text-xs text-muted">Realizado por competência; recebido/pago pela data do dinheiro</span></div>
+    <div class="table-responsive">
+        <table class="table mb-0 align-middle text-sm">
+            <thead><tr><th>Categoria</th><th class="text-end">Previsto</th><th class="text-end">Realizado</th><th style="width:180px;">Consumo</th><th class="text-end">Diferença</th><th class="text-end">Recebido/pago</th></tr></thead>
+            <tbody>
+                @foreach (var tipo in new[] { TipoFinanceiro.Entrada, TipoFinanceiro.Saida })
+                {
+                    var linhas = a.Linhas.Where(l => l.Tipo == tipo).ToList();
+                    <tr style="background:#fafafa;"><td colspan="6" class="fw-700 @(tipo == TipoFinanceiro.Entrada ? "text-success" : "text-danger")">@(tipo == TipoFinanceiro.Entrada ? "Receitas" : "Custos")</td></tr>
+                    @if (!linhas.Any())
+                    {
+                        <tr><td colspan="6" class="text-muted">Nada previsto nem lançado.</td></tr>
+                    }
+                    @foreach (var l in linhas)
+                    {
+                        var ruim = tipo == TipoFinanceiro.Saida ? l.Diferenca > 0 : l.Diferenca < 0;
+                        var pct = l.Percentual ?? (l.Realizado > 0 ? 100 : 0);
+                        <tr>
+                            <td>
+                                @l.Categoria
+                                @if (l.NaoOrcado) { <span class="badge bg-warning text-dark ms-1">não previsto</span> }
+                                @if (l.Descricao != null) { <div class="text-xs text-muted">@l.Descricao</div> }
+                            </td>
+                            <td class="text-end text-nowrap">@Dinheiro.Formatar(l.Previsto)</td>
+                            <td class="text-end text-nowrap fw-600">@Dinheiro.Formatar(l.Realizado)</td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="progress flex-grow-1" style="height:6px;border-radius:99px;">
+                                        <div class="progress-bar @(tipo == TipoFinanceiro.Saida && pct > 100 ? "bg-danger" : tipo == TipoFinanceiro.Entrada ? "bg-success" : "bg-warning")" style="width:@(Math.Min(100, pct).ToString("0", System.Globalization.CultureInfo.InvariantCulture))%"></div>
+                                    </div>
+                                    <span class="text-xs text-muted text-nowrap">@(l.Percentual is { } p ? p.ToString("0", pt) + "%" : "—")</span>
+                                </div>
+                            </td>
+                            <td class="text-end text-nowrap @(ruim && l.Diferenca != 0 ? "text-danger" : "text-muted")">@(l.Diferenca > 0 ? "+" : "")@Dinheiro.Formatar(l.Diferenca)</td>
+                            <td class="text-end text-nowrap text-muted">@Dinheiro.Formatar(l.Liquidado)</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-8">
+        <div class="card mb-4">
+            <div class="card-header"><span class="card-title">Lançamentos vinculados</span><span class="text-xs text-muted">@titulos.Count lançamento(s)</span></div>
+            @if (titulos.Any())
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0 align-middle text-sm">
+                        <thead><tr><th>Competência</th><th>Descrição</th><th>Vencimento</th><th class="text-end">Valor</th><th>Situação</th></tr></thead>
+                        <tbody>
+                            @foreach (var t in titulos)
+                            {
+                                var receita = t.Tipo == TipoFinanceiro.Entrada;
+                                <tr class="@(t.Cancelado ? "text-muted" : "")">
+                                    <td class="text-nowrap">@t.DataCompetencia.ToString("MM/yyyy")</td>
+                                    <td>
+                                        <i class="bi @(receita ? "bi-arrow-down-circle text-success" : "bi-arrow-up-circle text-danger") me-1"></i>
+                                        <a asp-controller="Financeiro" asp-action="Detalhes" asp-route-id="@t.Id" class="text-reset fw-600">@t.Descricao</a>
+                                        <div class="text-xs text-muted">@t.CategoriaFinanceira?.Nome</div>
+                                    </td>
+                                    <td class="text-nowrap">@t.DataVencimento.ToString("dd/MM/yyyy")</td>
+                                    <td class="text-end text-nowrap fw-700 text-@(receita ? "success" : "danger")">@Dinheiro.Formatar(t.ValorTotal)</td>
+                                    <td><span class="badge @TextosFinanceiro.ClasseStatus(t.Status)">@TextosFinanceiro.Status(t.Status, t.Tipo)</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            else
+            {
+                <div class="card-body text-sm text-muted">Nenhum lançamento vinculado. Ao lançar uma receita ou despesa, escolha este projeto/campanha no campo "Projeto/campanha".</div>
+            }
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="card mb-4">
+            <div class="card-header"><span class="card-title">Dados</span></div>
+            <div class="card-body text-sm">
+                <div class="mb-2"><div class="text-muted text-xs">Contrato</div>@(Model.Contrato?.Titulo ?? "—")</div>
+                <div class="mb-2"><div class="text-muted text-xs">Centro de custo</div>@(Model.CentroCusto?.Nome ?? "—")</div>
+                <div class="mb-2"><div class="text-muted text-xs">Responsável</div>@(Model.Responsavel?.NomeCompleto ?? "—")</div>
+                @if (!string.IsNullOrWhiteSpace(Model.Observacoes)) { <div><div class="text-muted text-xs">Observações</div>@Model.Observacoes</div> }
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-header"><span class="card-title"><i class="bi bi-clock-history me-2"></i>Histórico</span></div>
+            <div class="list-group list-group-flush">
+                @foreach (var h in Model.Historico)
+                {
+                    <div class="list-group-item text-sm">
+                        <div class="d-flex justify-content-between"><span class="fw-700">@h.Acao</span><span class="text-xs text-muted">@h.Quando.ToLocalTime().ToString("dd/MM/yyyy HH:mm") · @h.UsuarioNome</span></div>
+                        <div class="text-muted">@h.Detalhes</div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="modalCancelar" tabindex="-1" aria-labelledby="tituloCancelar" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" asp-action="Situacao" asp-route-id="@Model.Id" class="modal-content">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="status" value="Cancelado" />
+            <div class="modal-header"><h5 class="modal-title" id="tituloCancelar">Cancelar projeto/campanha</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+            <div class="modal-body">
+                <p class="text-sm text-muted">Os lançamentos já vinculados continuam valendo; só não será possível vincular novos.</p>
+                <label class="form-label" for="motivoCancelar">Motivo *</label>
+                <textarea name="motivo" id="motivoCancelar" class="form-control" rows="2" maxlength="500" required></textarea>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Voltar</button><button class="btn btn-danger">Cancelar projeto/campanha</button></div>
+        </form>
+    </div>
+</div>

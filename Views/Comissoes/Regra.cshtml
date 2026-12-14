@@ -1,0 +1,88 @@
+@model AgenciaOS.ViewModels.RegraComissaoForm
+@using AgenciaOS.Models
+@{
+    var novo = Model.Id == 0;
+    ViewData["Title"] = novo ? "Nova regra de comissão" : "Editar regra de comissão";
+    var usuarios = ViewData["Usuarios"] as List<Usuario> ?? [];
+    var clientes = ViewData["Clientes"] as List<Cliente> ?? [];
+    var contratos = ViewData["Contratos"] as List<Contrato> ?? [];
+    var categorias = (ViewData["Categorias"] as List<CategoriaFinanceira> ?? []).OrderBy(c => c.NomeCompleto).ToList();
+    var orcamentos = ViewData["Orcamentos"] as List<Orcamento> ?? [];
+    string D(DateTime? d) => d?.ToString("yyyy-MM-dd") ?? "";
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-sliders me-2 text-primary"></i>@ViewData["Title"]</h1>
+        <p>A comissão é calculada sobre o valor recebido do principal (sem juros e já descontado o desconto dado). Campos com * são obrigatórios.</p>
+    </div>
+    <a asp-action="Regras" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
+</div>
+
+@if (!novo)
+{
+    <div class="alert alert-info text-sm"><i class="bi bi-info-circle me-1"></i>As comissões já apuradas mantêm o percentual da época. A mudança vale para os próximos recebimentos.</div>
+}
+
+<form method="post" asp-action="SalvarRegra">
+    @Html.AntiForgeryToken()
+    <input type="hidden" asp-for="Id" />
+    <div class="card" style="max-width:900px;">
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-8">
+                    <label class="form-label" for="Nome">Nome *</label>
+                    <input asp-for="Nome" class="form-control" maxlength="200" required placeholder="Ex.: Executivo de contas · cliente X" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="Percentual">Percentual (%) *</label>
+                    <input asp-for="Percentual" class="form-control" inputmode="decimal" placeholder="10" required />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="UsuarioId">Colaborador *</label>
+                    <select asp-for="UsuarioId" class="form-select" required>
+                        <option value="">Selecione</option>
+                        @foreach (var u in usuarios) { <option value="@u.Id">@u.NomeCompleto</option> }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="DataInicio">Recebimentos a partir de *</label>
+                    <input name="DataInicio" id="DataInicio" type="date" value="@D(Model.DataInicio)" class="form-control" required />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="DataFim">Até</label>
+                    <input name="DataFim" id="DataFim" type="date" value="@D(Model.DataFim)" class="form-control" />
+                </div>
+                <div class="col-12"><div class="text-sm fw-700 mt-2">Vale só para (opcional; vazio = todos os recebimentos)</div></div>
+                <div class="col-md-6">
+                    <label class="form-label" for="ClienteId">Cliente</label>
+                    <select asp-for="ClienteId" class="form-select">
+                        <option value="">Qualquer cliente</option>
+                        @foreach (var c in clientes) { <option value="@c.Id">@c.NomeEmpresa</option> }
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="ContratoId">Contrato</label>
+                    <select asp-for="ContratoId" class="form-select">
+                        <option value="">Qualquer contrato</option>
+                        @foreach (var c in contratos) { <option value="@c.Id">@c.Titulo · @c.Cliente?.NomeEmpresa</option> }
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="CategoriaFinanceiraId">Categoria de receita</label>
+                    <select asp-for="CategoriaFinanceiraId" class="form-select">
+                        <option value="">Qualquer categoria</option>
+                        @foreach (var c in categorias) { <option value="@c.Id">@c.NomeCompleto</option> }
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="OrcamentoId">Projeto/campanha</label>
+                    <select asp-for="OrcamentoId" class="form-select">
+                        <option value="">Qualquer projeto</option>
+                        @foreach (var o in orcamentos) { <option value="@o.Id">@o.Nome</option> }
+                    </select>
+                </div>
+            </div>
+        </div>
+        <div class="card-footer d-flex justify-content-end"><button class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Salvar regra</button></div>
+    </div>
+</form>

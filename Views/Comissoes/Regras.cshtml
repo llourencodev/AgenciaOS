@@ -1,0 +1,68 @@
+@model List<AgenciaOS.Models.RegraComissao>
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@inject AcessoFinanceiro Acesso
+@{
+    ViewData["Title"] = "Regras de comissão";
+    var perms = await Acesso.PermissoesAsync(User);
+    var totais = ViewData["Totais"] as Dictionary<int, decimal> ?? [];
+    var configurar = perms.Contains(PermissoesFinanceiras.Configurar);
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-sliders me-2 text-primary"></i>Regras de comissão</h1>
+        <p>Cada regra dá a um colaborador um percentual sobre os recebimentos que atendem aos filtros dela, no período em que vale.</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Comissões</a>
+        @if (configurar) { <a asp-action="Regra" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i> Nova regra</a> }
+    </div>
+</div>
+
+<div class="card">
+    @if (Model.Any())
+    {
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle text-sm">
+                <thead><tr><th>Regra</th><th>Colaborador</th><th class="text-end">%</th><th>Vale para</th><th>Período</th><th class="text-end">Apurado</th><th>Situação</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var r in Model)
+                    {
+                        var filtros = new List<string>();
+                        if (r.Cliente != null) filtros.Add("cliente " + r.Cliente.NomeEmpresa);
+                        if (r.Contrato != null) filtros.Add("contrato " + r.Contrato.Titulo);
+                        if (r.CategoriaFinanceira != null) filtros.Add("categoria " + r.CategoriaFinanceira.Nome);
+                        if (r.Orcamento != null) filtros.Add("projeto " + r.Orcamento.Nome);
+                        <tr class="@(r.Ativa ? "" : "text-muted")">
+                            <td class="fw-600">@r.Nome</td>
+                            <td>@r.Usuario?.NomeCompleto</td>
+                            <td class="text-end text-nowrap">@r.Percentual.ToString("0.##", DataFinanceira.PtBr)%</td>
+                            <td>@(filtros.Any() ? string.Join(" · ", filtros) : "Todos os recebimentos")</td>
+                            <td class="text-nowrap">@r.DataInicio.ToString("dd/MM/yyyy") a @(r.DataFim?.ToString("dd/MM/yyyy") ?? "sem término")</td>
+                            <td class="text-end text-nowrap fw-700">@Dinheiro.Formatar(totais.GetValueOrDefault(r.Id))</td>
+                            <td><span class="badge @(r.Ativa ? "bg-success" : "bg-secondary")">@(r.Ativa ? "Ativa" : "Inativa")</span></td>
+                            <td class="text-end text-nowrap">
+                                @if (configurar)
+                                {
+                                    <a asp-action="Regra" asp-route-id="@r.Id" class="btn btn-sm btn-link">Editar</a>
+                                    <form method="post" asp-action="AlternarRegra" asp-route-id="@r.Id" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <button class="btn btn-sm btn-link @(r.Ativa ? "text-danger" : "")">@(r.Ativa ? "Desativar" : "Ativar")</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <div class="empty-state">
+            <i class="bi bi-sliders empty-state-icon text-primary"></i>
+            <h5>Nenhuma regra</h5>
+            <p>Exemplo: 10% para o executivo de contas sobre tudo que for recebido de um cliente.</p>
+        </div>
+    }
+</div>

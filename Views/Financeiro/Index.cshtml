@@ -1,164 +1,304 @@
+@model AgenciaOS.ViewModels.PainelFinanceiro
 @using AgenciaOS.Models
 @using AgenciaOS.ViewModels
 @using AgenciaOS.Services.Financeiro
+@using System.Text.Json
+@inject AcessoFinanceiro Acesso
 @{
     ViewData["Title"] = "Financeiro";
-    var mes      = (int)ViewData["Mes"]!;
-    var ano      = (int)ViewData["Ano"]!;
-    var receita  = (decimal)ViewData["Receita"]!;
-    var despesa  = (decimal)ViewData["Despesa"]!;
-    var lucro    = (decimal)ViewData["Lucro"]!;
-    var aReceber = (decimal)ViewData["AReceber"]!;
-    var aPagar   = (decimal)ViewData["APagar"]!;
-    var saldos   = ViewData["Saldos"] as List<SaldoConta> ?? [];
-    var cultura  = new System.Globalization.CultureInfo("pt-BR");
-    string NomeMes(int m) => new DateTime(2000, m, 1).ToString("MMMM", cultura);
+    var perms = await Acesso.PermissoesAsync(User);
+    var m = Model.Mes;
+    var cultura = DataFinanceira.PtBr;
+    var nomeMes = m.ToString("MMMM 'de' yyyy", cultura);
+    nomeMes = char.ToUpper(nomeMes[0]) + nomeMes[1..];
+    var anterior = m.AddMonths(-1);
+    var proximo = m.AddMonths(1);
+    var fimMes = m.AddMonths(1).AddDays(-1);
+    var hoje = DataFinanceira.Hoje;
+    var dados = new
+    {
+        rotulos = Model.Serie.Select(s => s.Mes.ToString("MMM/yy", cultura)),
+        receitas = Model.Serie.Select(s => s.ReceitasCompetencia),
+        despesas = Model.Serie.Select(s => -s.DespesasCompetencia),
+        resultado = Model.Serie.Select(s => s.ResultadoCompetencia),
+        recebido = Model.Serie.Select(s => s.Recebido),
+        pago = Model.Serie.Select(s => -s.Pago),
+        caixa = Model.Serie.Select(s => s.Recebido - s.Pago),
+        fatias = Model.DespesasPorGrupo.Select(f => f.Rotulo),
+        fatiasValores = Model.DespesasPorGrupo.Select(f => f.Valor)
+    };
+    string Cor(decimal v) => v < 0 ? "text-danger" : "";
 }
 
 <div class="page-header">
     <div>
         <h1>Financeiro</h1>
-        <p>Visão geral · @(char.ToUpper(NomeMes(mes)[0]) + NomeMes(mes)[1..]) de @ano · recebido/pago pela data em que o dinheiro entrou ou saiu; a receber/a pagar pelo vencimento</p>
+        <p>Visão geral · @nomeMes · competência (quando a receita ou despesa aconteceu), previsto (vencimento) e realizado (data do dinheiro), sem misturar</p>
     </div>
-    <div class="d-flex gap-2">
-        <a asp-action="ContasReceber" class="btn btn-outline-secondary px-3">
-            <i class="bi bi-arrow-down-circle me-1 text-success"></i> Contas a Receber
-        </a>
-        <a asp-action="ContasPagar" class="btn btn-outline-secondary px-3">
-            <i class="bi bi-arrow-up-circle me-1 text-danger"></i> Contas a Pagar
-        </a>
+    <div class="d-flex gap-2 flex-wrap">
+        @if (perms.Contains(PermissoesFinanceiras.Lancar))
+        {
+            <a asp-action="Novo" asp-route-tipo="Entrada" class="btn btn-success px-3"><i class="bi bi-plus-lg me-1"></i> Receita</a>
+            <a asp-action="Novo" asp-route-tipo="Saida" class="btn btn-danger px-3"><i class="bi bi-plus-lg me-1"></i> Despesa</a>
+        }
+        @if (perms.Contains(PermissoesFinanceiras.Relatorios))
+        {
+            <a asp-controller="Dre" asp-action="Index" asp-route-ano="@m.Year" class="btn btn-outline-secondary px-3"><i class="bi bi-table me-1"></i> DRE</a>
+        }
     </div>
 </div>
 
-<!-- NAVEGAÇÃO DE MÊS -->
 <div class="filter-bar justify-content-between mb-4">
     <div class="d-flex align-items-center gap-2">
-        <a asp-action="Index" asp-route-mes="@(mes==1?12:mes-1)" asp-route-ano="@(mes==1?ano-1:ano)" class="btn btn-outline-secondary btn-sm px-3">
-            <i class="bi bi-chevron-left"></i>
-        </a>
-        <span class="fw-700" style="min-width:160px;text-align:center;text-transform:capitalize;">@NomeMes(mes) @ano</span>
-        <a asp-action="Index" asp-route-mes="@(mes==12?1:mes+1)" asp-route-ano="@(mes==12?ano+1:ano)" class="btn btn-outline-secondary btn-sm px-3">
-            <i class="bi bi-chevron-right"></i>
-        </a>
+        <a asp-action="Index" asp-route-mes="@anterior.Month" asp-route-ano="@anterior.Year" class="btn btn-outline-secondary btn-sm px-3" aria-label="Mês anterior"><i class="bi bi-chevron-left"></i></a>
+        <span class="fw-700" style="min-width:170px;text-align:center;">@nomeMes</span>
+        <a asp-action="Index" asp-route-mes="@proximo.Month" asp-route-ano="@proximo.Year" class="btn btn-outline-secondary btn-sm px-3" aria-label="Próximo mês"><i class="bi bi-chevron-right"></i></a>
+        @if (m.Year != hoje.Year || m.Month != hoje.Month)
+        {
+            <a asp-action="Index" class="btn btn-link btn-sm">Mês atual</a>
+        }
     </div>
+    <div class="text-sm text-muted">Saldo em contas hoje: <span class="fw-700 @Cor(Model.SaldoContas)" style="@(Model.SaldoContas < 0 ? "" : "color:var(--primary);")">@Dinheiro.Formatar(Model.SaldoContas)</span></div>
 </div>
 
-<!-- CARDS DE RESUMO -->
+<!-- TRÊS VISÕES DO MÊS -->
 <div class="row g-3 mb-4">
-    <div class="col-6 col-lg">
-        <div class="fin-card receita">
-            <i class="bi bi-arrow-down-circle-fill fin-icon" style="color:var(--success);"></i>
-            <div class="fin-value">@receita.ToString("C0", cultura)</div>
-            <div class="fin-label">Recebido no mês</div>
+    <div class="col-lg-4">
+        <div class="card h-100" style="border-top:3px solid var(--primary);">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <div class="fw-700"><i class="bi bi-journal-text me-1 text-primary"></i>Competência</div>
+                        <div class="text-xs text-muted">Resultado econômico do mês (base da DRE)</div>
+                    </div>
+                    @if (Model.MargemCompetencia is { } mg)
+                    {
+                        <span class="badge @(mg < 0 ? "bg-danger" : "bg-primary")">margem @mg.ToString("0.#", cultura)%</span>
+                    }
+                </div>
+                <table class="table table-sm mb-0 text-sm">
+                    <tr><td class="ps-0">Receitas</td><td class="text-end pe-0 fw-600 text-success text-nowrap">@Dinheiro.Formatar(Model.ReceitasCompetencia)</td></tr>
+                    <tr><td class="ps-0">Despesas</td><td class="text-end pe-0 fw-600 text-danger text-nowrap">− @Dinheiro.Formatar(Model.DespesasCompetencia)</td></tr>
+                    <tr><td class="ps-0 fw-700 border-0">Resultado</td><td class="text-end pe-0 fw-800 border-0 text-nowrap @Cor(Model.ResultadoCompetencia)">@Dinheiro.Formatar(Model.ResultadoCompetencia)</td></tr>
+                </table>
+            </div>
         </div>
     </div>
-    <div class="col-6 col-lg">
-        <div class="fin-card despesa">
-            <i class="bi bi-arrow-up-circle-fill fin-icon" style="color:var(--danger);"></i>
-            <div class="fin-value">@despesa.ToString("C0", cultura)</div>
-            <div class="fin-label">Pago no mês</div>
+    <div class="col-lg-4">
+        <div class="card h-100" style="border-top:3px solid var(--warning);">
+            <div class="card-body">
+                <div class="fw-700"><i class="bi bi-calendar-event me-1 text-warning"></i>Previsto</div>
+                <div class="text-xs text-muted mb-2">O que falta receber e pagar com vencimento no mês</div>
+                <table class="table table-sm mb-0 text-sm">
+                    <tr>
+                        <td class="ps-0"><a asp-action="ContasReceber" asp-route-De="@m.ToString("yyyy-MM-dd")" asp-route-Ate="@fimMes.ToString("yyyy-MM-dd")" asp-route-Status="pendentes" class="text-reset">A receber</a></td>
+                        <td class="text-end pe-0 fw-600 text-success text-nowrap">@Dinheiro.Formatar(Model.AReceberMes)</td>
+                    </tr>
+                    <tr>
+                        <td class="ps-0"><a asp-action="ContasPagar" asp-route-De="@m.ToString("yyyy-MM-dd")" asp-route-Ate="@fimMes.ToString("yyyy-MM-dd")" asp-route-Status="pendentes" class="text-reset">A pagar</a></td>
+                        <td class="text-end pe-0 fw-600 text-danger text-nowrap">− @Dinheiro.Formatar(Model.APagarMes)</td>
+                    </tr>
+                    <tr><td class="ps-0 fw-700 border-0">Saldo previsto</td><td class="text-end pe-0 fw-800 border-0 text-nowrap @Cor(Model.AReceberMes - Model.APagarMes)">@Dinheiro.Formatar(Model.AReceberMes - Model.APagarMes)</td></tr>
+                </table>
+            </div>
         </div>
     </div>
-    <div class="col-6 col-lg">
-        <div class="fin-card lucro">
-            <i class="bi bi-graph-up-arrow fin-icon" style="color:var(--primary);"></i>
-            <div class="fin-value">@lucro.ToString("C0", cultura)</div>
-            <div class="fin-label">Saldo realizado do mês</div>
-        </div>
-    </div>
-    <div class="col-6 col-lg">
-        <div class="fin-card a-receber" style="cursor:pointer;" onclick="location.href='@Url.Action("ContasReceber")'">
-            <i class="bi bi-clock-history fin-icon" style="color:var(--info);"></i>
-            <div class="fin-value">@aReceber.ToString("C0", cultura)</div>
-            <div class="fin-label">A receber (vence no mês) <i class="bi bi-arrow-right ms-1 small"></i></div>
-        </div>
-    </div>
-    <div class="col-6 col-lg">
-        <div class="fin-card a-pagar" style="cursor:pointer;" onclick="location.href='@Url.Action("ContasPagar")'">
-            <i class="bi bi-exclamation-circle-fill fin-icon" style="color:var(--warning);"></i>
-            <div class="fin-value">@aPagar.ToString("C0", cultura)</div>
-            <div class="fin-label">A pagar (vence no mês) <i class="bi bi-arrow-right ms-1 small"></i></div>
+    <div class="col-lg-4">
+        <div class="card h-100" style="border-top:3px solid var(--success);">
+            <div class="card-body">
+                <div class="fw-700"><i class="bi bi-cash-coin me-1 text-success"></i>Realizado</div>
+                <div class="text-xs text-muted mb-2">Dinheiro que entrou e saiu das contas no mês</div>
+                <table class="table table-sm mb-0 text-sm">
+                    <tr><td class="ps-0">Recebido</td><td class="text-end pe-0 fw-600 text-success text-nowrap">@Dinheiro.Formatar(Model.Recebido)</td></tr>
+                    <tr><td class="ps-0">Pago</td><td class="text-end pe-0 fw-600 text-danger text-nowrap">− @Dinheiro.Formatar(Model.Pago)</td></tr>
+                    <tr><td class="ps-0 fw-700 border-0">Geração de caixa</td><td class="text-end pe-0 fw-800 border-0 text-nowrap @Cor(Model.ResultadoCaixa)">@Dinheiro.Formatar(Model.ResultadoCaixa)</td></tr>
+                </table>
+            </div>
         </div>
     </div>
 </div>
 
-<!-- ATALHOS RÁPIDOS -->
-<div class="row g-3">
-    <div class="col-md-6">
-        <div class="card h-100" style="border-left: 4px solid var(--success);">
-            <div class="card-header">
-                <span class="card-title text-success"><i class="bi bi-arrow-down-circle me-2"></i>Contas a Receber</span>
-                <a asp-action="ContasReceber" asp-route-mes="@mes" asp-route-ano="@ano" class="btn btn-sm btn-outline-secondary">Ver todas</a>
+<!-- ALERTAS -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <a asp-action="ContasReceber" asp-route-Status="vencido" asp-route-De="2000-01-01" asp-route-Ate="@hoje.AddDays(-1).ToString("yyyy-MM-dd")" class="text-decoration-none">
+            <div class="card text-center py-3 px-2 h-100">
+                <div class="fw-800 fs-5 @(Model.VencidoReceber > 0 ? "text-warning" : "text-muted")">@Dinheiro.Formatar(Model.VencidoReceber)</div>
+                <div class="text-muted small">A receber vencido · @Model.QtdVencidoReceber título(s)</div>
             </div>
-            <div class="card-body">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <div>
-                        <div class="text-muted small">Total pendente</div>
-                        <div class="fw-700 fs-4 text-success">@aReceber.ToString("C0", cultura)</div>
-                    </div>
-                    <a asp-action="ContasReceber" asp-route-mes="@mes" asp-route-ano="@ano" asp-route-vencidas="true" class="btn btn-sm btn-danger">
-                        <i class="bi bi-exclamation-triangle me-1"></i>Ver Vencidas
-                    </a>
-                </div>
-                <div class="progress" style="height:6px;border-radius:99px;">
-                    @{ var percReceber = (receita + aReceber) > 0 ? (int)(receita / (receita + aReceber) * 100) : 0; }
-                    <div class="progress-bar bg-success" style="width:@percReceber%"></div>
-                </div>
-                <div class="d-flex justify-content-between text-xs text-muted mt-1">
-                    <span>Recebido: @receita.ToString("C0", cultura)</span>
-                    <span>@percReceber% recebido</span>
+        </a>
+    </div>
+    <div class="col-6 col-lg-3">
+        <a asp-action="ContasPagar" asp-route-Status="vencido" asp-route-De="2000-01-01" asp-route-Ate="@hoje.AddDays(-1).ToString("yyyy-MM-dd")" class="text-decoration-none">
+            <div class="card text-center py-3 px-2 h-100">
+                <div class="fw-800 fs-5 @(Model.VencidoPagar > 0 ? "text-danger" : "text-muted")">@Dinheiro.Formatar(Model.VencidoPagar)</div>
+                <div class="text-muted small">A pagar vencido · @Model.QtdVencidoPagar título(s)</div>
+            </div>
+        </a>
+    </div>
+    <div class="col-6 col-lg-3">
+        <a asp-controller="Comissoes" asp-action="Index" class="text-decoration-none">
+            <div class="card text-center py-3 px-2 h-100">
+                <div class="fw-800 fs-5 @(Model.ComissoesPendentes + Model.ComissoesAprovadas > 0 ? "" : "text-muted")" style="@(Model.ComissoesPendentes + Model.ComissoesAprovadas > 0 ? "color:#8b5cf6;" : "")">@Dinheiro.Formatar(Model.ComissoesPendentes + Model.ComissoesAprovadas)</div>
+                <div class="text-muted small">Comissões a pagar · @Dinheiro.Formatar(Model.ComissoesPendentes) aguardando aprovação</div>
+            </div>
+        </a>
+    </div>
+    <div class="col-6 col-lg-3">
+        <a asp-controller="Orcamentos" asp-action="Index" class="text-decoration-none">
+            <div class="card text-center py-3 px-2 h-100">
+                <div class="fw-800 fs-5 @(Model.OrcamentosEstourados.Count > 0 ? "text-danger" : "")" style="@(Model.OrcamentosEstourados.Count > 0 ? "" : "color:var(--primary);")">@Model.OrcamentosAtivos</div>
+                <div class="text-muted small">Projetos/campanhas ativos@(Model.OrcamentosEstourados.Count > 0 ? $" · {Model.OrcamentosEstourados.Count} acima do custo previsto" : "")</div>
+            </div>
+        </a>
+    </div>
+</div>
+
+<!-- GRÁFICOS -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-8">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span class="card-title">Últimos 12 meses</span>
+                <div class="btn-group btn-group-sm" role="group" aria-label="Regime do gráfico">
+                    <button type="button" class="btn btn-outline-secondary active" data-serie="competencia">Competência</button>
+                    <button type="button" class="btn btn-outline-secondary" data-serie="caixa">Caixa</button>
                 </div>
             </div>
+            <div class="card-body"><div style="height:400px;"><canvas id="graficoMeses" aria-label="Receitas, despesas e resultado dos últimos 12 meses"></canvas></div></div>
         </div>
     </div>
-    <div class="col-md-6">
-        <div class="card h-100" style="border-left: 4px solid var(--danger);">
-            <div class="card-header">
-                <span class="card-title text-danger"><i class="bi bi-arrow-up-circle me-2"></i>Contas a Pagar</span>
-                <a asp-action="ContasPagar" asp-route-mes="@mes" asp-route-ano="@ano" class="btn btn-sm btn-outline-secondary">Ver todas</a>
-            </div>
+    <div class="col-lg-4">
+        <div class="card h-100">
+            <div class="card-header"><span class="card-title">Despesas do mês por categoria</span></div>
             <div class="card-body">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <div>
-                        <div class="text-muted small">Total pendente</div>
-                        <div class="fw-700 fs-4 text-danger">@aPagar.ToString("C0", cultura)</div>
-                    </div>
-                    <a asp-action="ContasPagar" asp-route-mes="@mes" asp-route-ano="@ano" asp-route-vencidas="true" class="btn btn-sm btn-danger">
-                        <i class="bi bi-exclamation-triangle me-1"></i>Ver Vencidas
-                    </a>
-                </div>
-                <div class="progress" style="height:6px;border-radius:99px;">
-                    @{ var percPagar = (despesa + aPagar) > 0 ? (int)(despesa / (despesa + aPagar) * 100) : 0; }
-                    <div class="progress-bar bg-danger" style="width:@percPagar%"></div>
-                </div>
-                <div class="d-flex justify-content-between text-xs text-muted mt-1">
-                    <span>Pago: @despesa.ToString("C0", cultura)</span>
-                    <span>@percPagar% pago</span>
-                </div>
+                @if (Model.DespesasPorGrupo.Any())
+                {
+                    <div style="height:200px;"><canvas id="graficoDespesas" aria-label="Despesas do mês por categoria"></canvas></div>
+                    <table class="table table-sm mb-0 mt-3 text-sm">
+                        @foreach (var f in Model.DespesasPorGrupo)
+                        {
+                            <tr><td class="ps-0">@f.Rotulo</td><td class="text-end pe-0 text-nowrap">@Dinheiro.Formatar(f.Valor)</td><td class="text-end pe-0 text-muted text-nowrap" style="width:52px;">@((Model.DespesasCompetencia > 0 ? f.Valor / Model.DespesasCompetencia * 100 : 0).ToString("0", cultura))%</td></tr>
+                        }
+                    </table>
+                }
+                else
+                {
+                    <div class="text-sm text-muted">Nenhuma despesa com competência neste mês.</div>
+                }
             </div>
         </div>
     </div>
 </div>
+
+<div class="row g-3 mb-4">
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">
+                <span class="card-title"><i class="bi bi-calendar-check me-2"></i>Vencem nos próximos 7 dias</span>
+            </div>
+            <div class="card-body p-0">
+                @if (Model.ProximosVencimentos.Any())
+                {
+                    <table class="table mb-0 text-sm align-middle">
+                        @foreach (var t in Model.ProximosVencimentos)
+                        {
+                            var receita = t.Tipo == TipoFinanceiro.Entrada;
+                            <tr>
+                                <td class="text-nowrap text-muted" style="width:70px;">@t.DataVencimento.ToString("dd/MM")</td>
+                                <td>
+                                    <i class="bi @(receita ? "bi-arrow-down-circle text-success" : "bi-arrow-up-circle text-danger") me-1"></i>
+                                    <a asp-action="Detalhes" asp-route-id="@t.Id" class="text-reset fw-600">@t.Descricao</a>
+                                    <div class="text-xs text-muted">@(receita ? t.Cliente?.NomeEmpresa : t.Fornecedor?.Nome ?? t.Cliente?.NomeEmpresa)</div>
+                                </td>
+                                <td class="text-end fw-700 text-nowrap text-@(receita ? "success" : "danger")">@Dinheiro.Formatar(t.SaldoAberto)</td>
+                            </tr>
+                        }
+                    </table>
+                }
+                else
+                {
+                    <div class="p-4 text-sm text-muted">Nada vence nos próximos 7 dias.</div>
+                }
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">
+                <span class="card-title"><i class="bi bi-trophy me-2"></i>Maiores clientes do mês (competência)</span>
+                @if (perms.Contains(PermissoesFinanceiras.Relatorios))
+                {
+                    <a asp-controller="Rentabilidade" asp-action="Index" class="btn btn-sm btn-outline-secondary">Rentabilidade</a>
+                }
+            </div>
+            <div class="card-body p-0">
+                @if (Model.TopClientes.Any())
+                {
+                    var maior = Model.TopClientes.Max(c => c.Valor);
+                    <table class="table mb-0 text-sm align-middle">
+                        @foreach (var c in Model.TopClientes)
+                        {
+                            <tr>
+                                <td style="width:40%;">@c.Rotulo</td>
+                                <td style="width:35%;"><div class="progress" style="height:6px;border-radius:99px;"><div class="progress-bar bg-success" style="width:@((maior > 0 ? c.Valor / maior * 100 : 0).ToString("0", System.Globalization.CultureInfo.InvariantCulture))%"></div></div></td>
+                                <td class="text-end fw-700 text-nowrap">@Dinheiro.Formatar(c.Valor)</td>
+                            </tr>
+                        }
+                    </table>
+                }
+                else
+                {
+                    <div class="p-4 text-sm text-muted">Nenhuma receita vinculada a cliente neste mês.</div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (Model.OrcamentosEstourados.Any())
+{
+    <div class="card mb-4" style="border-left:4px solid var(--danger);">
+        <div class="card-header"><span class="card-title text-danger"><i class="bi bi-exclamation-triangle me-2"></i>Projetos/campanhas acima do custo previsto</span></div>
+        <div class="card-body p-0">
+            <table class="table mb-0 text-sm">
+                <thead><tr><th>Projeto/campanha</th><th class="text-end">Custo previsto</th><th class="text-end">Custo realizado</th><th class="text-end">Excedente</th></tr></thead>
+                @foreach (var a in Model.OrcamentosEstourados)
+                {
+                    <tr>
+                        <td><a asp-controller="Orcamentos" asp-action="Detalhes" asp-route-id="@a.Orcamento.Id" class="fw-600 text-reset">@a.Orcamento.Nome</a> <span class="text-xs text-muted">@a.Orcamento.Cliente?.NomeEmpresa</span></td>
+                        <td class="text-end text-nowrap">@Dinheiro.Formatar(a.CustoPrevisto)</td>
+                        <td class="text-end text-nowrap">@Dinheiro.Formatar(a.CustoRealizado)</td>
+                        <td class="text-end text-nowrap fw-700 text-danger">@Dinheiro.Formatar(a.CustoRealizado - a.CustoPrevisto)</td>
+                    </tr>
+                }
+            </table>
+        </div>
+    </div>
+}
 
 <!-- SALDO DAS CONTAS -->
-<div class="card mt-4">
+<div class="card">
     <div class="card-header">
         <span class="card-title"><i class="bi bi-bank me-2"></i>Saldo das contas bancárias</span>
-        <a asp-controller="ContasBancarias" asp-action="Index" class="btn btn-sm btn-outline-secondary">Gerenciar contas</a>
+        <div class="d-flex gap-2">
+            <a asp-controller="FluxoCaixa" asp-action="Index" class="btn btn-sm btn-outline-secondary">Fluxo de caixa</a>
+            <a asp-controller="ContasBancarias" asp-action="Index" class="btn btn-sm btn-outline-secondary">Gerenciar contas</a>
+        </div>
     </div>
     <div class="card-body p-0">
-        @if (saldos.Any())
+        @if (Model.Saldos.Any())
         {
             <table class="table mb-0">
                 <tbody>
-                    @foreach (var sc in saldos)
+                    @foreach (var sc in Model.Saldos)
                     {
                         <tr>
                             <td><a asp-controller="ContasBancarias" asp-action="Detalhes" asp-route-id="@sc.Conta.Id" class="fw-600 text-reset">@sc.Conta.Nome</a> <span class="text-xs text-muted">@sc.Conta.Instituicao</span></td>
-                            <td class="text-end fw-700 @(sc.SaldoAtual < 0 ? "text-danger" : "")">@Dinheiro.Formatar(sc.SaldoAtual)</td>
+                            <td class="text-end fw-700 text-nowrap @Cor(sc.SaldoAtual)">@Dinheiro.Formatar(sc.SaldoAtual)</td>
                         </tr>
                     }
-                    <tr style="background:#fafafa;"><td class="fw-700">Total</td><td class="text-end fw-800">@Dinheiro.Formatar(saldos.Sum(x => x.SaldoAtual))</td></tr>
+                    <tr style="background:#fafafa;"><td class="fw-700">Total</td><td class="text-end fw-800 text-nowrap">@Dinheiro.Formatar(Model.SaldoContas)</td></tr>
                 </tbody>
             </table>
         }
@@ -168,3 +308,51 @@
         }
     </div>
 </div>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script>
+    (() => {
+        if (typeof Chart === 'undefined') return;
+        const d = @Html.Raw(JsonSerializer.Serialize(dados));
+        const brl = v => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        const el = document.getElementById('graficoMeses');
+        const series = {
+            competencia: [d.receitas, d.despesas, d.resultado, ['Receitas', 'Despesas', 'Resultado']],
+            caixa: [d.recebido, d.pago, d.caixa, ['Recebido', 'Pago', 'Geração de caixa']]
+        };
+        let grafico;
+        if (el) {
+            grafico = new Chart(el, {
+                data: {
+                    labels: d.rotulos,
+                    datasets: [
+                        { type: 'bar', label: 'Receitas', data: d.receitas, backgroundColor: '#22c55e', borderRadius: 4, stack: 's' },
+                        { type: 'bar', label: 'Despesas', data: d.despesas, backgroundColor: '#ef4444', borderRadius: 4, stack: 's' },
+                        { type: 'line', label: 'Resultado', data: d.resultado, borderColor: '#6366f1', backgroundColor: '#6366f1', tension: .3, pointRadius: 3 }
+                    ]
+                },
+                options: {
+                    maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+                    scales: { x: { stacked: true, grid: { display: false } }, y: { ticks: { callback: brl } } },
+                    plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${brl(c.datasetIndex === 2 ? c.parsed.y : Math.abs(c.parsed.y))}` } } }
+                }
+            });
+            document.querySelectorAll('[data-serie]').forEach(b => b.addEventListener('click', () => {
+                document.querySelectorAll('[data-serie]').forEach(x => x.classList.toggle('active', x === b));
+                const s = series[b.dataset.serie];
+                [0, 1, 2].forEach(i => { grafico.data.datasets[i].data = s[i]; grafico.data.datasets[i].label = s[3][i]; });
+                grafico.update();
+            }));
+        }
+        const pizza = document.getElementById('graficoDespesas');
+        if (pizza) {
+            new Chart(pizza, {
+                type: 'doughnut',
+                data: { labels: d.fatias, datasets: [{ data: d.fatiasValores, backgroundColor: ['#ef4444', '#f97316', '#f59e0b', '#8b5cf6', '#0ea5e9', '#94a3b8'], borderWidth: 0 }] },
+                options: { maintainAspectRatio: false, cutout: '65%', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${c.label}: ${brl(c.parsed)}` } } } }
+            });
+        }
+    })();
+    </script>
+}

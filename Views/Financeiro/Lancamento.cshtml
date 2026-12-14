@@ -14,6 +14,7 @@
     var contratos = ViewData["Contratos"] as List<Contrato> ?? [];
     var contas = ViewData["Contas"] as List<ContaBancaria> ?? [];
     var usuarios = ViewData["Usuarios"] as List<Usuario> ?? [];
+    var orcamentos = ViewData["Orcamentos"] as List<Orcamento> ?? [];
     string D(DateTime? d) => d?.ToString("yyyy-MM-dd") ?? "";
     var travado = pago ? "readonly" : null;
 }
@@ -105,6 +106,14 @@
                                 <option value="">Nenhum</option>
                                 @foreach (var c in contratos) { <option value="@c.Id" data-cliente="@c.ClienteId" selected="@(Model.ContratoId == c.Id)">@c.Titulo</option> }
                             </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="selOrcamento">Projeto/campanha</label>
+                            <select asp-for="OrcamentoId" class="form-select" id="selOrcamento">
+                                <option value="">Nenhum</option>
+                                @foreach (var o in orcamentos) { <option value="@o.Id" data-cliente="@o.ClienteId" selected="@(Model.OrcamentoId == o.Id)">@o.Nome@(o.Cliente != null ? " · " + o.Cliente.NomeEmpresa : "")</option> }
+                            </select>
+                            <div class="form-text">Entra no orçado x realizado e na rentabilidade do projeto/campanha.</div>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Nº do documento</label>
@@ -314,6 +323,9 @@
         const cli = selCli?.value;
         selCtr?.querySelectorAll('option[data-cliente]').forEach(o => { o.hidden = !!cli && o.dataset.cliente !== cli; });
         if (selCtr?.selectedOptions[0]?.hidden) selCtr.value = '';
+        const selOrc = document.getElementById('selOrcamento');
+        selOrc?.querySelectorAll('option[data-cliente]').forEach(o => { o.hidden = !!cli && !!o.dataset.cliente && o.dataset.cliente !== cli; });
+        if (selOrc?.selectedOptions[0]?.hidden) selOrc.value = '';
     }
     selCli?.addEventListener('change', filtrarContratos);
 

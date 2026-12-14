@@ -1,0 +1,117 @@
+@using AgenciaOS.Models
+@using AgenciaOS.ViewModels
+@using AgenciaOS.Services.Financeiro
+@inject AcessoFinanceiro Acesso
+@{
+    ViewData["Title"] = "Orçamentos e campanhas";
+    var perms = await Acesso.PermissoesAsync(User);
+    var analise = ViewData["Analise"] as List<OrcadoRealizado> ?? [];
+    var clientes = ViewData["Clientes"] as List<Cliente> ?? [];
+    var situacao = (string)ViewData["Situacao"]!;
+    var tipoSel = ViewData["TipoSel"] as TipoOrcamento?;
+    var clienteId = ViewData["ClienteId"] as int?;
+    var busca = ViewData["Busca"] as string;
+    var pagina = (int)ViewData["Pagina"]!;
+    var total = (int)ViewData["Total"]!;
+    var paginas = Math.Max(1, (int)Math.Ceiling(total / (double)AgenciaOS.Controllers.OrcamentosController.PorPagina));
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-clipboard-data me-2 text-primary"></i>Orçamentos e campanhas</h1>
+        <p>Previsto por categoria x realizado pelos lançamentos vinculados a cada projeto ou campanha (por competência).</p>
+    </div>
+    @if (perms.Contains(PermissoesFinanceiras.Lancar))
+    {
+        <a asp-action="Form" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i> Novo projeto/campanha</a>
+    }
+</div>
+
+<form method="get" asp-action="Index" class="filter-bar">
+    <input type="search" name="busca" value="@busca" class="form-control form-control-sm" style="width:220px;" placeholder="Nome ou cliente" aria-label="Buscar" />
+    <select name="situacao" class="form-select form-select-sm" style="width:170px;" aria-label="Situação">
+        <option value="ativos" selected="@(situacao == "ativos")">Em aberto</option>
+        @foreach (var st in OrcamentoService.Fluxo)
+        {
+            <option value="@st" selected="@(situacao == st.ToString())">@TextosGestao.Status(st)</option>
+        }
+        <option value="encerrados" selected="@(situacao == "encerrados")">Concluídos e cancelados</option>
+        <option value="todos" selected="@(situacao == "todos")">Todos</option>
+    </select>
+    <select name="tipo" class="form-select form-select-sm" style="width:150px;" aria-label="Tipo">
+        <option value="">Todos os tipos</option>
+        @foreach (var t in Enum.GetValues<TipoOrcamento>())
+        {
+            <option value="@t" selected="@(tipoSel == t)">@TextosGestao.Tipo(t)</option>
+        }
+    </select>
+    <select name="clienteId" class="form-select form-select-sm" style="width:200px;" aria-label="Cliente">
+        <option value="">Todos os clientes</option>
+        @foreach (var c in clientes)
+        {
+            <option value="@c.Id" selected="@(clienteId == c.Id)">@c.NomeEmpresa</option>
+        }
+    </select>
+    <button class="btn btn-primary btn-sm px-3"><i class="bi bi-funnel me-1"></i>Filtrar</button>
+</form>
+
+<div class="card">
+    @if (analise.Any())
+    {
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle text-sm">
+                <thead>
+                    <tr>
+                        <th>Projeto/campanha</th><th>Período</th>
+                        <th class="text-end">Receita prevista</th><th class="text-end">Receita realizada</th>
+                        <th class="text-end">Custo previsto</th><th class="text-end">Custo realizado</th>
+                        <th class="text-end">Resultado</th><th>Situação</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var a in analise)
+                    {
+                        var o = a.Orcamento;
+                        <tr>
+                            <td>
+                                <a asp-action="Detalhes" asp-route-id="@o.Id" class="fw-600 text-reset">@o.Nome</a>
+                                <div class="text-xs text-muted">@TextosGestao.Tipo(o.Tipo)@(o.Cliente != null ? " · " + o.Cliente.NomeEmpresa : "")</div>
+                            </td>
+                            <td class="text-nowrap">@o.DataInicio.ToString("dd/MM/yy") a @(o.DataFim?.ToString("dd/MM/yy") ?? "—")</td>
+                            <td class="text-end text-nowrap text-muted">@Dinheiro.Formatar(a.ReceitaPrevista)</td>
+                            <td class="text-end text-nowrap fw-600 text-success">@Dinheiro.Formatar(a.ReceitaRealizada)</td>
+                            <td class="text-end text-nowrap text-muted">@Dinheiro.Formatar(a.CustoPrevisto)</td>
+                            <td class="text-end text-nowrap fw-600 @(a.CustoEstourado ? "text-danger" : "")">
+                                @Dinheiro.Formatar(a.CustoRealizado)
+                                @if (a.CustoEstourado) { <i class="bi bi-exclamation-triangle-fill ms-1" title="Acima do custo previsto"></i> }
+                            </td>
+                            <td class="text-end text-nowrap fw-700 @(a.ResultadoRealizado < 0 ? "text-danger" : "")">
+                                @Dinheiro.Formatar(a.ResultadoRealizado)
+                                @if (a.Margem is { } mg) { <div class="text-xs text-muted fw-normal">margem @mg.ToString("0.#", DataFinanceira.PtBr)%</div> }
+                            </td>
+                            <td><span class="badge @TextosGestao.Classe(o.Status)">@TextosGestao.Status(o.Status)</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (paginas > 1)
+        {
+            <div class="d-flex justify-content-between align-items-center p-3 text-sm">
+                <span class="text-muted">@total projeto(s)/campanha(s)</span>
+                <div class="btn-group">
+                    @if (pagina > 1) { <a class="btn btn-sm btn-outline-secondary" asp-action="Index" asp-route-situacao="@situacao" asp-route-tipo="@tipoSel" asp-route-clienteId="@clienteId" asp-route-busca="@busca" asp-route-pagina="@(pagina - 1)">Anterior</a> }
+                    <span class="btn btn-sm btn-outline-secondary disabled">@pagina de @paginas</span>
+                    @if (pagina < paginas) { <a class="btn btn-sm btn-outline-secondary" asp-action="Index" asp-route-situacao="@situacao" asp-route-tipo="@tipoSel" asp-route-clienteId="@clienteId" asp-route-busca="@busca" asp-route-pagina="@(pagina + 1)">Próxima</a> }
+                </div>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="empty-state">
+            <i class="bi bi-clipboard-data empty-state-icon text-primary"></i>
+            <h5>Nenhum projeto ou campanha</h5>
+            <p>Crie um orçamento com a receita e os custos previstos. Depois vincule os lançamentos a ele para acompanhar o orçado x realizado.</p>
+        </div>
+    }
+</div>

@@ -146,6 +146,16 @@ public class PrivacidadeService(
                 .Select(r => new { r.Id, r.Tipo, r.Descricao, r.Valor, r.IntervaloMeses, r.InicioCompetencia, r.FimCompetencia, r.DiaVencimento,
                     r.MesesAposCompetencia, r.CategoriaFinanceiraId, r.CentroCustoId, r.ClienteId, r.FornecedorId, r.ContratoId, r.ContaBancariaId,
                     r.FormaPagamento, r.Ativa, r.EncerradaEm, r.CriadoEm }).ToListAsync(ct),
+            ["financeiro-orcamentos.json"] = await db.Orcamentos.AsNoTracking()
+                .Select(o => new { o.Id, o.Nome, o.Tipo, o.Status, o.ClienteId, o.CentroCustoId, o.ContratoId, o.ResponsavelId, o.DataInicio, o.DataFim,
+                    o.Observacoes, o.CriadoEm, Itens = o.Itens.Select(i => new { i.Tipo, i.CategoriaFinanceiraId, i.Descricao, i.ValorPrevisto }),
+                    Historico = o.Historico.Select(h => new { h.Quando, h.UsuarioId, h.UsuarioNome, h.Acao, h.Detalhes }) }).ToListAsync(ct),
+            ["financeiro-regras-comissao.json"] = await db.RegrasComissao.AsNoTracking()
+                .Select(r => new { r.Id, r.Nome, r.UsuarioId, r.Percentual, r.ClienteId, r.ContratoId, r.CategoriaFinanceiraId, r.OrcamentoId,
+                    r.DataInicio, r.DataFim, r.Ativa, r.CriadoEm }).ToListAsync(ct),
+            ["financeiro-comissoes.json"] = await db.Comissoes.AsNoTracking()
+                .Select(c => new { c.Id, c.RegraComissaoId, c.UsuarioId, c.LiquidacaoId, c.FinanceiroId, c.DataReferencia, c.ValorBase, c.Percentual,
+                    c.Valor, c.Ajuste, c.Status, c.AprovadaEm, c.AprovadaPorId, c.TituloPagamentoId, c.CanceladaEm, c.MotivoCancelamento, c.CriadoEm }).ToListAsync(ct),
             ["fornecedores.json"] = await db.Fornecedores.AsNoTracking().ToListAsync(ct),
             ["contratos.json"] = await db.Contratos.AsNoTracking().ToListAsync(ct),
             ["datas-comemorativas.json"] = await db.DatasComemorativas.AsNoTracking().ToListAsync(ct),

@@ -101,6 +101,10 @@
                     <div class="col-md-4"><div class="text-muted text-xs">Contrato</div><div class="fw-600">
                         @if (Model.Contrato != null) { <a asp-controller="Contratos" asp-action="Details" asp-route-id="@Model.ContratoId">@Model.Contrato.Titulo</a> } else { <text>—</text> }
                     </div></div>
+                    @if (Model.Orcamento != null)
+                    {
+                        <div class="col-md-4"><div class="text-muted text-xs">Projeto/campanha</div><div class="fw-600"><a asp-controller="Orcamentos" asp-action="Detalhes" asp-route-id="@Model.OrcamentoId">@Model.Orcamento.Nome</a></div></div>
+                    }
                     <div class="col-md-4"><div class="text-muted text-xs">Responsável</div><div class="fw-600">@(Model.Responsavel?.NomeCompleto ?? "—")</div></div>
                     <div class="col-md-4"><div class="text-muted text-xs">Criado por</div><div class="fw-600">@(Model.CriadoPor?.NomeCompleto ?? "—") em @Model.CriadoEm.ToLocalTime().ToString("dd/MM/yyyy")</div></div>
                     @if (!string.IsNullOrWhiteSpace(Model.Observacoes))

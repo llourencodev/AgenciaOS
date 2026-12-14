@@ -81,6 +81,11 @@ public class Financeiro : IPertenceAgencia
     public int? RecorrenciaId { get; set; }
     public RecorrenciaFinanceira? Recorrencia { get; set; }
 
+    // ── Gestão (Etapa 4) ───────────────────────────────────────────────
+    /// <summary>Projeto/campanha (orçamento) a que o título pertence: base do orçado x realizado e da rentabilidade.</summary>
+    public int? OrcamentoId { get; set; }
+    public Orcamento? Orcamento { get; set; }
+
     /// <summary>Valor a liquidar: original − desconto + juros.</summary>
     public decimal ValorTotal => Valor - Desconto + Juros;
 

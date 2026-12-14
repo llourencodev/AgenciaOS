@@ -18,33 +18,17 @@ public class FinanceiroController(ApplicationDbContext db, UserManager<Usuario> 
     ServicoArquivos arquivos, ArmazenamentoOptions opcoesArmazenamento,
     Services.Plataforma.AuditoriaService auditoria, ILogger<FinanceiroController> logger) : Controller
 {
-    // ── Visão geral (indicadores completos chegam na Etapa 4) ─────────
+    // ── Visão geral: competência, previsto e realizado lado a lado ────
 
-    public async Task<IActionResult> Index(int? mes, int? ano, CancellationToken ct)
+    public async Task<IActionResult> Index(int? mes, int? ano, [FromServices] IndicadoresService indicadores,
+        [FromServices] ComissaoService comissoes, CancellationToken ct)
     {
         await financeiro.GarantirPadroesAsync(ct);
+        await comissoes.ApurarAsync(ct);
         var hoje = DataFinanceira.Hoje;
         var m = mes is >= 1 and <= 12 ? mes.Value : hoje.Month;
         var a = ano is >= 2000 and <= 2100 ? ano.Value : hoje.Year;
-        var inicio = DataFinanceira.InicioMes(a, m);
-        var fim = inicio.AddMonths(1);
-
-        var ativos = db.Financeiros.Where(f => !f.Cancelado);
-        // Realizado: cada pagamento/recebimento (inclusive parcial) pela data em que o dinheiro entrou/saiu
-        var receita = await LiquidacaoService.RealizadoNoPeriodo(db, inicio, fim, TipoFinanceiro.Entrada).SumAsync(ct);
-        var despesa = await LiquidacaoService.RealizadoNoPeriodo(db, inicio, fim, TipoFinanceiro.Saida).SumAsync(ct);
-        // Em aberto: o que falta, pela data de vencimento (previsão)
-        var abertos = ativos.Where(f => !f.Pago && f.DataVencimento >= inicio && f.DataVencimento < fim);
-
-        ViewData["Mes"] = m;
-        ViewData["Ano"] = a;
-        ViewData["Receita"] = receita;
-        ViewData["Despesa"] = despesa;
-        ViewData["Lucro"] = receita - despesa;
-        ViewData["AReceber"] = await abertos.Where(f => f.Tipo == TipoFinanceiro.Entrada).SumAsync(f => f.Valor - f.Desconto + f.Juros - f.ValorPago, ct);
-        ViewData["APagar"] = await abertos.Where(f => f.Tipo == TipoFinanceiro.Saida).SumAsync(f => f.Valor - f.Desconto + f.Juros - f.ValorPago, ct);
-        ViewData["Saldos"] = await caixa.SaldosAsync(incluirInativas: false, ct);
-        return View();
+        return View(await indicadores.PainelAsync(a, m, ct));
     }
 
     // ── Contas a pagar / a receber ────────────────────────────────────
@@ -91,11 +75,19 @@ public class FinanceiroController(ApplicationDbContext db, UserManager<Usuario> 
 
     [HttpGet]
     [PermissaoFinanceira(PermissoesFinanceiras.Lancar)]
-    public async Task<IActionResult> Novo(TipoFinanceiro tipo = TipoFinanceiro.Entrada, CancellationToken ct = default)
+    public async Task<IActionResult> Novo(TipoFinanceiro tipo = TipoFinanceiro.Entrada, int? orcamentoId = null, CancellationToken ct = default)
     {
         await financeiro.GarantirPadroesAsync(ct);
         var hoje = DataFinanceira.Hoje;
         var form = new LancamentoForm { Tipo = tipo, DataEmissao = hoje, DataCompetencia = hoje, DataVencimento = hoje, DataPagamento = hoje };
+        // Vindo de um projeto/campanha: já vinculado a ele (e ao cliente dele)
+        if (orcamentoId != null && await db.Orcamentos.AsNoTracking().FirstOrDefaultAsync(o => o.Id == orcamentoId, ct) is { } orc)
+        {
+            form.OrcamentoId = orc.Id;
+            form.ClienteId = orc.ClienteId;
+            form.CentroCustoId = orc.CentroCustoId;
+            form.ContratoId = orc.ContratoId;
+        }
         await CarregarListasAsync(tipo, null, ct);
         return View("Lancamento", form);
     }
@@ -119,7 +111,7 @@ public class FinanceiroController(ApplicationDbContext db, UserManager<Usuario> 
             CategoriaFinanceiraId = t.CategoriaFinanceiraId, CentroCustoId = t.CentroCustoId, ClienteId = t.ClienteId,
             FornecedorId = t.FornecedorId, ContratoId = t.ContratoId, ContaBancariaId = t.ContaBancariaId,
             FormaPagamento = t.FormaPagamento, NumeroDocumento = t.NumeroDocumento, ResponsavelId = t.ResponsavelId,
-            Observacoes = t.Observacoes
+            Observacoes = t.Observacoes, OrcamentoId = t.OrcamentoId
         };
         ViewData["Pago"] = t.Pago || t.ValorPago > 0;
         await CarregarListasAsync(t.Tipo, t, ct);
@@ -387,7 +379,7 @@ public class FinanceiroController(ApplicationDbContext db, UserManager<Usuario> 
     {
         // Inativos só aparecem quando já estão no lançamento em edição
         int? catAtual = atual?.CategoriaFinanceiraId, ccAtual = atual?.CentroCustoId, fornAtual = atual?.FornecedorId,
-             cliAtual = atual?.ClienteId, ctrAtual = atual?.ContratoId, contaAtual = atual?.ContaBancariaId;
+             cliAtual = atual?.ClienteId, ctrAtual = atual?.ContratoId, contaAtual = atual?.ContaBancariaId, orcAtual = atual?.OrcamentoId;
         ViewData["Categorias"] = await db.CategoriasFinanceiras.AsNoTracking().Include(c => c.CategoriaPai)
             .Where(c => c.Tipo == tipo && (c.Ativa || c.Id == catAtual))
             .ToListAsync(ct);
@@ -402,6 +394,9 @@ public class FinanceiroController(ApplicationDbContext db, UserManager<Usuario> 
         ViewData["Contas"] = await db.ContasBancarias.AsNoTracking()
             .Where(c => c.Ativa || c.Id == contaAtual).OrderBy(c => c.Nome).ToListAsync(ct);
         ViewData["Usuarios"] = await userManager.Users.DaAgencia(tenant).Where(u => u.Ativo).OrderBy(u => u.Nome).ToListAsync(ct);
+        ViewData["Orcamentos"] = await db.Orcamentos.AsNoTracking().Include(o => o.Cliente)
+            .Where(o => (o.Status != StatusOrcamento.Concluido && o.Status != StatusOrcamento.Cancelado) || o.Id == orcAtual)
+            .OrderBy(o => o.Nome).ToListAsync(ct);
     }
 
     private void Avisar(FinanceiroService.Resultado r, string sucesso)

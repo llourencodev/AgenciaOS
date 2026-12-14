@@ -1,0 +1,132 @@
+@model AgenciaOS.ViewModels.Rentabilidade
+@using AgenciaOS.ViewModels
+@using AgenciaOS.Services.Financeiro
+@{
+    ViewData["Title"] = "Rentabilidade";
+    var pt = DataFinanceira.PtBr;
+    var clientes = Model.Visao == "clientes";
+    var cancelados = ViewData["Cancelados"] as bool? == true;
+    var linhas = Model.Linhas;
+    var totReceita = linhas.Sum(l => l.Receita);
+    var totCustos = linhas.Sum(l => l.Custos);
+    var totComissoes = linhas.Sum(l => l.Comissoes);
+    var totResultado = linhas.Sum(l => l.Resultado);
+    string Cor(decimal v) => v < 0 ? "text-danger" : "";
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-pie-chart me-2 text-primary"></i>Rentabilidade</h1>
+        <p>
+            @if (clientes)
+            {
+                <text>Por cliente · @Model.De.ToString("MM/yyyy") a @Model.Ate.ToString("MM/yyyy") · receitas e custos por competência; comissões pela data do recebimento</text>
+            }
+            else
+            {
+                <text>Por projeto/campanha · todos os lançamentos vinculados, desde o início</text>
+            }
+        </p>
+    </div>
+    <div class="btn-group" role="group" aria-label="Visão">
+        <a asp-action="Index" asp-route-visao="clientes" class="btn @(clientes ? "btn-primary" : "btn-outline-secondary")">Clientes</a>
+        <a asp-action="Index" asp-route-visao="orcamentos" class="btn @(!clientes ? "btn-primary" : "btn-outline-secondary")">Projetos e campanhas</a>
+    </div>
+</div>
+
+<form method="get" asp-action="Index" class="filter-bar">
+    <input type="hidden" name="visao" value="@Model.Visao" />
+    @if (clientes)
+    {
+        <label class="text-sm text-muted" for="de">De</label>
+        <input type="month" id="de" name="de" value="@Model.De.ToString("yyyy-MM")" class="form-control form-control-sm" style="width:160px;" />
+        <label class="text-sm text-muted" for="ate">até</label>
+        <input type="month" id="ate" name="ate" value="@Model.Ate.ToString("yyyy-MM")" class="form-control form-control-sm" style="width:160px;" />
+    }
+    else
+    {
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="cancelados" value="true" id="cancelados" checked="@cancelados" />
+            <label class="form-check-label text-sm" for="cancelados">Incluir cancelados</label>
+        </div>
+    }
+    <button class="btn btn-primary btn-sm px-3"><i class="bi bi-funnel me-1"></i>Atualizar</button>
+</form>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3"><div class="card text-center py-3 px-2 h-100" style="border-top:3px solid var(--success);"><div class="fw-800 fs-5 text-success">@Dinheiro.Formatar(totReceita)</div><div class="text-muted small">Receita@(clientes ? " com cliente" : "")</div></div></div>
+    <div class="col-6 col-lg-3"><div class="card text-center py-3 px-2 h-100" style="border-top:3px solid #ef4444;"><div class="fw-800 fs-5 text-danger">@Dinheiro.Formatar(totCustos)</div><div class="text-muted small">Custos diretos</div></div></div>
+    <div class="col-6 col-lg-3"><div class="card text-center py-3 px-2 h-100" style="border-top:3px solid #8b5cf6;"><div class="fw-800 fs-5" style="color:#8b5cf6;">@Dinheiro.Formatar(totComissoes)</div><div class="text-muted small">Comissões</div></div></div>
+    <div class="col-6 col-lg-3"><div class="card text-center py-3 px-2 h-100" style="border-top:3px solid var(--primary);"><div class="fw-800 fs-5 @Cor(totResultado)" style="@(totResultado < 0 ? "" : "color:var(--primary);")">@Dinheiro.Formatar(totResultado)</div><div class="text-muted small">Margem de contribuição@(totReceita > 0 ? $" · {(totResultado / totReceita * 100).ToString("0.#", pt)}%" : "")</div></div></div>
+</div>
+
+<div class="card">
+    @if (linhas.Any())
+    {
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle text-sm">
+                <thead>
+                    <tr>
+                        <th>@(clientes ? "Cliente" : "Projeto/campanha")</th>
+                        @if (!clientes) { <th class="text-end">Receita prevista</th> }
+                        <th class="text-end">Receita</th>
+                        @if (!clientes) { <th class="text-end">Custo previsto</th> }
+                        <th class="text-end">Custos diretos</th>
+                        <th class="text-end">Comissões</th>
+                        <th class="text-end">Resultado</th>
+                        <th class="text-end">Margem</th>
+                        <th class="text-end">Recebido@(clientes ? " no período" : "")</th>
+                        <th class="text-end">A receber</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var l in linhas)
+                    {
+                        <tr>
+                            <td>
+                                @if (clientes)
+                                {
+                                    <a asp-controller="Dre" asp-action="Index" asp-route-ClienteId="@l.Id" asp-route-Ano="@Model.Ate.Year" class="fw-600 text-reset" title="Ver a DRE deste cliente">@l.Nome</a>
+                                }
+                                else
+                                {
+                                    <a asp-controller="Orcamentos" asp-action="Detalhes" asp-route-id="@l.Id" class="fw-600 text-reset">@l.Nome</a>
+                                    <div class="text-xs text-muted">@l.Detalhe</div>
+                                }
+                            </td>
+                            @if (!clientes) { <td class="text-end text-nowrap text-muted">@Dinheiro.Formatar(l.ReceitaPrevista ?? 0)</td> }
+                            <td class="text-end text-nowrap text-success fw-600">@Dinheiro.Formatar(l.Receita)</td>
+                            @if (!clientes) { <td class="text-end text-nowrap text-muted">@Dinheiro.Formatar(l.CustoPrevisto ?? 0)</td> }
+                            <td class="text-end text-nowrap">@Dinheiro.Formatar(l.Custos)</td>
+                            <td class="text-end text-nowrap">@Dinheiro.Formatar(l.Comissoes)</td>
+                            <td class="text-end text-nowrap fw-700 @Cor(l.Resultado)">@Dinheiro.Formatar(l.Resultado)</td>
+                            <td class="text-end text-nowrap">
+                                @if (l.Margem is { } mg)
+                                {
+                                    <span class="badge @(mg < 0 ? "bg-danger" : mg < 20 ? "bg-warning text-dark" : "bg-success")">@mg.ToString("0.#", pt)%</span>
+                                }
+                                else { <span class="text-muted">—</span> }
+                            </td>
+                            <td class="text-end text-nowrap text-muted">@Dinheiro.Formatar(l.Recebido)</td>
+                            <td class="text-end text-nowrap @(l.EmAberto > 0 ? "text-warning" : "text-muted")">@Dinheiro.Formatar(l.EmAberto)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (clientes)
+        {
+            <div class="card-footer text-xs text-muted">
+                Lançamentos sem cliente no período (estrutura da agência, não rateada): receitas @Dinheiro.Formatar(Model.ReceitaSemCliente), despesas @Dinheiro.Formatar(Model.DespesaSemCliente).
+                Custos diretos são as despesas lançadas com o cliente. "A receber" é o saldo em aberto de todas as contas a receber do cliente, de qualquer período.
+            </div>
+        }
+    }
+    else
+    {
+        <div class="empty-state">
+            <i class="bi bi-pie-chart empty-state-icon text-primary"></i>
+            <h5>Sem dados no período</h5>
+            <p>@(clientes ? "Lance receitas e despesas com o cliente preenchido para ver a rentabilidade de cada um." : "Crie projetos/campanhas e vincule lançamentos a eles.")</p>
+        </div>
+    }
+</div>

@@ -163,6 +163,7 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
         if (f.CategoriaId is { } cat) q = q.Where(x => x.CategoriaFinanceiraId == cat || x.CategoriaFinanceira!.CategoriaPaiId == cat);
         if (f.CentroCustoId is { } cc) q = q.Where(x => x.CentroCustoId == cc);
         if (f.ContaBancariaId is { } conta) q = q.Where(x => x.ContaBancariaId == conta);
+        if (f.OrcamentoId is { } orc) q = q.Where(x => x.OrcamentoId == orc);
         if (!string.IsNullOrWhiteSpace(f.Busca))
         {
             var b = f.Busca.Trim().ToLower();
@@ -231,7 +232,7 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
             .Include(x => x.Historico.OrderByDescending(h => h.Quando))
             .Include(x => x.Anexos.OrderBy(a => a.CriadoEm))
             .Include(x => x.Liquidacoes.OrderBy(l => l.Data).ThenBy(l => l.Id)).ThenInclude(l => l.ContaBancaria)
-            .Include(x => x.Recorrencia)
+            .Include(x => x.Recorrencia).Include(x => x.Orcamento)
             .AsSplitQuery()
             .FirstOrDefaultAsync(x => x.Id == id, ct);
 
@@ -290,6 +291,13 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
             if (conta == null) erros.Add("Conta bancária não encontrada.");
             else if (!conta.Ativa && atual?.ContaBancariaId != contaId) erros.Add("A conta bancária selecionada está desativada.");
         }
+        if (form.OrcamentoId is { } orcId)
+        {
+            var orc = await db.Orcamentos.AsNoTracking().FirstOrDefaultAsync(o => o.Id == orcId, ct);
+            if (orc == null) erros.Add("Projeto/campanha não encontrado.");
+            else if (orc.Encerrado && atual?.OrcamentoId != orcId) erros.Add("O projeto/campanha selecionado está concluído ou cancelado.");
+            else if (orc.ClienteId != null && form.ClienteId != null && orc.ClienteId != form.ClienteId) erros.Add("O projeto/campanha selecionado é de outro cliente.");
+        }
         if (!string.IsNullOrEmpty(form.ResponsavelId)
             && !await db.Users.AnyAsync(u => u.Id == form.ResponsavelId && u.AgenciaId == tenant.AgenciaId, ct))
             erros.Add("Responsável não encontrado.");
@@ -301,6 +309,7 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
             if (form.Modo == "parcelado" && form.NumeroParcelas is < 2 or > 120) erros.Add("O parcelamento deve ter de 2 a 120 parcelas.");
             if (form.Modo == "recorrente" && !form.SemTermino && form.MesesFixa is < 2 or > 120) erros.Add("A recorrência deve ter de 2 a 120 lançamentos (ou marque \"sem término\").");
             if (form.Modo == "recorrente" && !RecorrenciaService.Intervalos.Contains(form.IntervaloMeses)) erros.Add("Frequência inválida.");
+            if (form.Modo == "recorrente" && form.OrcamentoId != null) erros.Add("Lançamentos recorrentes ainda não podem ser vinculados a um projeto/campanha: vincule cada título gerado, se precisar.");
             if (form.Modo != "normal" && (desconto > 0 || juros > 0)) erros.Add("Desconto e juros são informados em cada parcela, depois de criadas.");
             if (form.JaPago)
             {
@@ -336,6 +345,7 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
             ClienteId = form.ClienteId,
             FornecedorId = form.FornecedorId,
             ContratoId = form.ContratoId,
+            OrcamentoId = form.OrcamentoId,
             ContaBancariaId = form.ContaBancariaId,
             FormaPagamento = form.FormaPagamento,
             NumeroDocumento = Vazio(form.NumeroDocumento),
@@ -469,6 +479,7 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
         Mudar("Cliente", t.ClienteId, form.ClienteId, () => t.ClienteId = form.ClienteId);
         Mudar("Fornecedor", t.FornecedorId, form.FornecedorId, () => t.FornecedorId = form.FornecedorId);
         Mudar("Contrato", t.ContratoId, form.ContratoId, () => t.ContratoId = form.ContratoId);
+        Mudar("Projeto/campanha", t.OrcamentoId, form.OrcamentoId, () => t.OrcamentoId = form.OrcamentoId);
         Mudar("Nº documento", t.NumeroDocumento, Vazio(form.NumeroDocumento), () => t.NumeroDocumento = Vazio(form.NumeroDocumento));
         Mudar("Responsável", t.ResponsavelId, Vazio(form.ResponsavelId), () => t.ResponsavelId = Vazio(form.ResponsavelId));
         Mudar("Observações", t.Observacoes, Vazio(form.Observacoes), () => t.Observacoes = Vazio(form.Observacoes), _ => "(texto)");
@@ -494,7 +505,10 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
         t.CanceladoPorId = usuario?.Id;
         t.MotivoCancelamento = motivo.Trim().Length > 500 ? motivo.Trim()[..500] : motivo.Trim();
         Historico(t, usuario, "Cancelado", t.MotivoCancelamento);
-        return await SalvarComVersaoAsync(t, ct);
+        var r = await SalvarComVersaoAsync(t, ct);
+        // Conta a pagar de comissões cancelada: as comissões voltam a ficar aprovadas, prontas para outro lançamento
+        if (r.Ok) await ComissaoService.LiberarDoTituloAsync(db, id, ct);
+        return r;
     }
 
     public async Task<Resultado> ReativarAsync(int id, Usuario? usuario, CancellationToken ct = default)
@@ -524,6 +538,7 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
             return Resultado.Falha("Lançamento gerado por recorrência não é excluído (seria gerado de novo). Use \"Cancelar\".");
 
         var chaves = t.Anexos.Select(a => a.ChaveArmazenamento).ToList();
+        await ComissaoService.LiberarDoTituloAsync(db, id, ct);
         db.AnexosFinanceiros.RemoveRange(t.Anexos);
         db.Financeiros.Remove(t);
         await db.SaveChangesAsync(ct);

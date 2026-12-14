@@ -162,6 +162,14 @@
                         <span class="nav-icon ni-violet"><i class="bi bi-arrow-repeat"></i></span>
                         <span class="nav-label">Recorrências</span>
                     </a>
+                    <a asp-controller="Orcamentos" asp-action="Index" class="nav-link-item @(ctrl=="Orcamentos"?"active":"")">
+                        <span class="nav-icon ni-indigo"><i class="bi bi-clipboard-data-fill"></i></span>
+                        <span class="nav-label">Orçamentos e campanhas</span>
+                    </a>
+                    <a asp-controller="Comissoes" asp-action="Index" class="nav-link-item @(ctrl=="Comissoes"?"active":"")">
+                        <span class="nav-icon ni-violet"><i class="bi bi-percent"></i></span>
+                        <span class="nav-label">Comissões</span>
+                    </a>
                     <a asp-controller="ContasBancarias" asp-action="Index" class="nav-link-item @(ctrl=="ContasBancarias"?"active":"")">
                         <span class="nav-icon ni-blue"><i class="bi bi-bank2"></i></span>
                         <span class="nav-label">Contas bancárias</span>
@@ -176,6 +184,14 @@
                     </a>
                     @if (_finPerms.Contains(AgenciaOS.Models.PermissoesFinanceiras.Relatorios))
                     {
+                        <a asp-controller="Dre" asp-action="Index" class="nav-link-item @(ctrl=="Dre"?"active":"")">
+                            <span class="nav-icon ni-green"><i class="bi bi-table"></i></span>
+                            <span class="nav-label">DRE gerencial</span>
+                        </a>
+                        <a asp-controller="Rentabilidade" asp-action="Index" class="nav-link-item @(ctrl=="Rentabilidade"?"active":"")">
+                            <span class="nav-icon ni-blue"><i class="bi bi-pie-chart-fill"></i></span>
+                            <span class="nav-label">Rentabilidade</span>
+                        </a>
                         <a asp-controller="Financeiro" asp-action="Relatorio" class="nav-link-item @(FinAtivo("Relatorio")?"active":"")">
                             <span class="nav-icon ni-indigo"><i class="bi bi-file-earmark-bar-graph-fill"></i></span>
                             <span class="nav-label">Relatórios financeiros</span>

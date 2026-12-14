@@ -48,6 +48,11 @@ public partial class ApplicationDbContext : IdentityDbContext<Usuario>, IDataPro
     public DbSet<MovimentacaoBancaria> MovimentacoesBancarias => Set<MovimentacaoBancaria>();
     public DbSet<TransferenciaBancaria> TransferenciasBancarias => Set<TransferenciaBancaria>();
     public DbSet<RecorrenciaFinanceira> RecorrenciasFinanceiras => Set<RecorrenciaFinanceira>();
+    public DbSet<Orcamento> Orcamentos => Set<Orcamento>();
+    public DbSet<OrcamentoItem> OrcamentoItens => Set<OrcamentoItem>();
+    public DbSet<HistoricoOrcamento> HistoricosOrcamento => Set<HistoricoOrcamento>();
+    public DbSet<RegraComissao> RegrasComissao => Set<RegraComissao>();
+    public DbSet<Comissao> Comissoes => Set<Comissao>();
     public DbSet<Notificacao> Notificacoes => Set<Notificacao>();
     public DbSet<DataComemorativa> DatasComemorativas => Set<DataComemorativa>();
     public DbSet<Contrato> Contratos => Set<Contrato>();
@@ -169,6 +174,7 @@ public partial class ApplicationDbContext : IdentityDbContext<Usuario>, IDataPro
             e.HasOne(f => f.Recorrencia).WithMany(r => r.Titulos).HasForeignKey(f => f.RecorrenciaId).OnDelete(DeleteBehavior.Restrict);
             // Uma recorrência gera no máximo um título por competência (geração idempotente)
             e.HasIndex(f => new { f.RecorrenciaId, f.DataCompetencia }).IsUnique().HasFilter("\"RecorrenciaId\" IS NOT NULL");
+            e.HasOne(f => f.Orcamento).WithMany().HasForeignKey(f => f.OrcamentoId).OnDelete(DeleteBehavior.Restrict);
         });
 
         builder.Entity<LiquidacaoFinanceira>(e =>
@@ -216,6 +222,73 @@ public partial class ApplicationDbContext : IdentityDbContext<Usuario>, IDataPro
             e.Property(t => t.CriadoPorNome).HasMaxLength(200);
             e.HasIndex(t => new { t.AgenciaId, t.ChaveIdempotencia }).IsUnique();
             e.HasIndex(t => new { t.AgenciaId, t.Data });
+        });
+
+        builder.Entity<Orcamento>(e =>
+        {
+            e.Property(o => o.Nome).HasMaxLength(200);
+            e.Property(o => o.Tipo).HasConversion<string>().HasMaxLength(20);
+            e.Property(o => o.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(o => o.ResponsavelId).HasMaxLength(450);
+            e.Property(o => o.CriadoPorId).HasMaxLength(450);
+            e.Property(o => o.Observacoes).HasMaxLength(2000);
+            e.Property(o => o.Versao).IsConcurrencyToken();
+            e.HasOne(o => o.Cliente).WithMany().HasForeignKey(o => o.ClienteId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(o => o.CentroCusto).WithMany().HasForeignKey(o => o.CentroCustoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(o => o.Contrato).WithMany().HasForeignKey(o => o.ContratoId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(o => o.Responsavel).WithMany().HasForeignKey(o => o.ResponsavelId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(o => new { o.AgenciaId, o.Status });
+        });
+
+        builder.Entity<OrcamentoItem>(e =>
+        {
+            e.Property(i => i.Tipo).HasConversion<string>().HasMaxLength(10);
+            e.Property(i => i.Descricao).HasMaxLength(200);
+            e.Property(i => i.ValorPrevisto).HasPrecision(18, 2);
+            e.HasOne(i => i.Orcamento).WithMany(o => o.Itens).HasForeignKey(i => i.OrcamentoId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(i => i.CategoriaFinanceira).WithMany().HasForeignKey(i => i.CategoriaFinanceiraId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<HistoricoOrcamento>(e =>
+        {
+            e.Property(h => h.UsuarioId).HasMaxLength(450);
+            e.Property(h => h.UsuarioNome).HasMaxLength(200);
+            e.Property(h => h.Acao).HasMaxLength(60);
+            e.Property(h => h.Detalhes).HasMaxLength(2000);
+            e.HasOne<Orcamento>().WithMany(o => o.Historico).HasForeignKey(h => h.OrcamentoId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<RegraComissao>(e =>
+        {
+            e.Property(r => r.Nome).HasMaxLength(200);
+            e.Property(r => r.UsuarioId).HasMaxLength(450);
+            e.Property(r => r.CriadoPorId).HasMaxLength(450);
+            e.Property(r => r.Percentual).HasPrecision(7, 4);
+            e.HasOne(r => r.Usuario).WithMany().HasForeignKey(r => r.UsuarioId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(r => r.Cliente).WithMany().HasForeignKey(r => r.ClienteId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(r => r.Contrato).WithMany().HasForeignKey(r => r.ContratoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(r => r.CategoriaFinanceira).WithMany().HasForeignKey(r => r.CategoriaFinanceiraId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(r => r.Orcamento).WithMany().HasForeignKey(r => r.OrcamentoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(r => new { r.AgenciaId, r.Ativa });
+        });
+
+        builder.Entity<Comissao>(e =>
+        {
+            e.Property(c => c.UsuarioId).HasMaxLength(450);
+            e.Property(c => c.AprovadaPorId).HasMaxLength(450);
+            e.Property(c => c.MotivoCancelamento).HasMaxLength(500);
+            e.Property(c => c.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(c => c.ValorBase).HasPrecision(18, 2);
+            e.Property(c => c.Valor).HasPrecision(18, 2);
+            e.Property(c => c.Percentual).HasPrecision(7, 4);
+            e.HasOne(c => c.Regra).WithMany().HasForeignKey(c => c.RegraComissaoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(c => c.Usuario).WithMany().HasForeignKey(c => c.UsuarioId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(c => c.Liquidacao).WithMany().HasForeignKey(c => c.LiquidacaoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(c => c.Financeiro).WithMany().HasForeignKey(c => c.FinanceiroId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(c => c.TituloPagamento).WithMany().HasForeignKey(c => c.TituloPagamentoId).OnDelete(DeleteBehavior.Restrict);
+            // Apurar de novo nunca duplica: uma comissão (e no máximo um ajuste) por regra e recebimento
+            e.HasIndex(c => new { c.RegraComissaoId, c.LiquidacaoId, c.Ajuste }).IsUnique();
+            e.HasIndex(c => new { c.AgenciaId, c.Status, c.UsuarioId });
         });
 
         builder.Entity<RecorrenciaFinanceira>(e =>

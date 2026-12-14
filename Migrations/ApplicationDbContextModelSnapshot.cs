@@ -551,6 +551,94 @@ namespace AgenciaOS.Migrations
                     b.ToTable("ComentariosConteudo");
                 });
 
+            modelBuilder.Entity("AgenciaOS.Models.Comissao", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AgenciaId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Ajuste")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("AprovadaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AprovadaPorId")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<DateTime?>("CanceladaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CriadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("DataReferencia")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FinanceiroId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LiquidacaoId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("MotivoCancelamento")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal>("Percentual")
+                        .HasPrecision(7, 4)
+                        .HasColumnType("numeric(7,4)");
+
+                    b.Property<int>("RegraComissaoId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int?>("TituloPagamentoId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UsuarioId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<decimal>("Valor")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("ValorBase")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgenciaId");
+
+                    b.HasIndex("FinanceiroId");
+
+                    b.HasIndex("LiquidacaoId");
+
+                    b.HasIndex("TituloPagamentoId");
+
+                    b.HasIndex("UsuarioId");
+
+                    b.HasIndex("AgenciaId", "Status", "UsuarioId");
+
+                    b.HasIndex("RegraComissaoId", "LiquidacaoId", "Ajuste")
+                        .IsUnique();
+
+                    b.ToTable("Comissoes");
+                });
+
             modelBuilder.Entity("AgenciaOS.Models.ConexaoMarketing", b =>
                 {
                     b.Property<int>("Id")
@@ -1348,6 +1436,9 @@ namespace AgenciaOS.Migrations
                     b.Property<string>("Observacoes")
                         .HasColumnType("text");
 
+                    b.Property<int?>("OrcamentoId")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("Pago")
                         .HasColumnType("boolean");
 
@@ -1397,6 +1488,8 @@ namespace AgenciaOS.Migrations
                     b.HasIndex("FornecedorId");
 
                     b.HasIndex("GrupoParcelamentoId");
+
+                    b.HasIndex("OrcamentoId");
 
                     b.HasIndex("ResponsavelId");
 
@@ -1544,6 +1637,49 @@ namespace AgenciaOS.Migrations
                     b.HasIndex("FinanceiroId", "Quando");
 
                     b.ToTable("HistoricosFinanceiros");
+                });
+
+            modelBuilder.Entity("AgenciaOS.Models.HistoricoOrcamento", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Acao")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<int>("AgenciaId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Detalhes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("OrcamentoId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("Quando")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UsuarioId")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<string>("UsuarioNome")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgenciaId");
+
+                    b.HasIndex("OrcamentoId");
+
+                    b.ToTable("HistoricosOrcamento");
                 });
 
             modelBuilder.Entity("AgenciaOS.Models.HistoricoSincronizacao", b =>
@@ -1886,6 +2022,127 @@ namespace AgenciaOS.Migrations
                     b.HasIndex("UsuarioId");
 
                     b.ToTable("Notificacoes");
+                });
+
+            modelBuilder.Entity("AgenciaOS.Models.Orcamento", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AgenciaId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("AtualizadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("CentroCustoId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ClienteId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ContratoId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CriadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CriadoPorId")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<DateTime?>("DataFim")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("DataInicio")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Nome")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Observacoes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("ResponsavelId")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("Versao")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgenciaId");
+
+                    b.HasIndex("CentroCustoId");
+
+                    b.HasIndex("ClienteId");
+
+                    b.HasIndex("ContratoId");
+
+                    b.HasIndex("ResponsavelId");
+
+                    b.HasIndex("AgenciaId", "Status");
+
+                    b.ToTable("Orcamentos");
+                });
+
+            modelBuilder.Entity("AgenciaOS.Models.OrcamentoItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AgenciaId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CategoriaFinanceiraId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Descricao")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("OrcamentoId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<decimal>("ValorPrevisto")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgenciaId");
+
+                    b.HasIndex("CategoriaFinanceiraId");
+
+                    b.HasIndex("OrcamentoId");
+
+                    b.ToTable("OrcamentoItens");
                 });
 
             modelBuilder.Entity("AgenciaOS.Models.Pagamento", b =>
@@ -2252,6 +2509,78 @@ namespace AgenciaOS.Migrations
                     b.HasIndex("AgenciaId", "Quando");
 
                     b.ToTable("RegistrosAuditoria");
+                });
+
+            modelBuilder.Entity("AgenciaOS.Models.RegraComissao", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AgenciaId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Ativa")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("CategoriaFinanceiraId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ClienteId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ContratoId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CriadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CriadoPorId")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<DateTime?>("DataFim")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("DataInicio")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Nome")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("OrcamentoId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Percentual")
+                        .HasPrecision(7, 4)
+                        .HasColumnType("numeric(7,4)");
+
+                    b.Property<string>("UsuarioId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgenciaId");
+
+                    b.HasIndex("CategoriaFinanceiraId");
+
+                    b.HasIndex("ClienteId");
+
+                    b.HasIndex("ContratoId");
+
+                    b.HasIndex("OrcamentoId");
+
+                    b.HasIndex("UsuarioId");
+
+                    b.HasIndex("AgenciaId", "Ativa");
+
+                    b.ToTable("RegrasComissao");
                 });
 
             modelBuilder.Entity("AgenciaOS.Models.RelatorioMarketing", b =>
@@ -2915,6 +3244,54 @@ namespace AgenciaOS.Migrations
                     b.Navigation("Usuario");
                 });
 
+            modelBuilder.Entity("AgenciaOS.Models.Comissao", b =>
+                {
+                    b.HasOne("AgenciaOS.Models.Agencia", null)
+                        .WithMany()
+                        .HasForeignKey("AgenciaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AgenciaOS.Models.Financeiro", "Financeiro")
+                        .WithMany()
+                        .HasForeignKey("FinanceiroId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AgenciaOS.Models.LiquidacaoFinanceira", "Liquidacao")
+                        .WithMany()
+                        .HasForeignKey("LiquidacaoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AgenciaOS.Models.RegraComissao", "Regra")
+                        .WithMany()
+                        .HasForeignKey("RegraComissaoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AgenciaOS.Models.Financeiro", "TituloPagamento")
+                        .WithMany()
+                        .HasForeignKey("TituloPagamentoId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AgenciaOS.Models.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Financeiro");
+
+                    b.Navigation("Liquidacao");
+
+                    b.Navigation("Regra");
+
+                    b.Navigation("TituloPagamento");
+
+                    b.Navigation("Usuario");
+                });
+
             modelBuilder.Entity("AgenciaOS.Models.ConexaoMarketing", b =>
                 {
                     b.HasOne("AgenciaOS.Models.Agencia", null)
@@ -3122,6 +3499,11 @@ namespace AgenciaOS.Migrations
                         .HasForeignKey("FornecedorId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("AgenciaOS.Models.Orcamento", "Orcamento")
+                        .WithMany()
+                        .HasForeignKey("OrcamentoId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("AgenciaOS.Models.RecorrenciaFinanceira", "Recorrencia")
                         .WithMany("Titulos")
                         .HasForeignKey("RecorrenciaId")
@@ -3145,6 +3527,8 @@ namespace AgenciaOS.Migrations
                     b.Navigation("CriadoPor");
 
                     b.Navigation("Fornecedor");
+
+                    b.Navigation("Orcamento");
 
                     b.Navigation("Recorrencia");
 
@@ -3194,6 +3578,21 @@ namespace AgenciaOS.Migrations
                         .IsRequired();
 
                     b.Navigation("Financeiro");
+                });
+
+            modelBuilder.Entity("AgenciaOS.Models.HistoricoOrcamento", b =>
+                {
+                    b.HasOne("AgenciaOS.Models.Agencia", null)
+                        .WithMany()
+                        .HasForeignKey("AgenciaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AgenciaOS.Models.Orcamento", null)
+                        .WithMany("Historico")
+                        .HasForeignKey("OrcamentoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("AgenciaOS.Models.HistoricoSincronizacao", b =>
@@ -3296,6 +3695,68 @@ namespace AgenciaOS.Migrations
                     b.Navigation("Usuario");
                 });
 
+            modelBuilder.Entity("AgenciaOS.Models.Orcamento", b =>
+                {
+                    b.HasOne("AgenciaOS.Models.Agencia", null)
+                        .WithMany()
+                        .HasForeignKey("AgenciaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AgenciaOS.Models.CentroCusto", "CentroCusto")
+                        .WithMany()
+                        .HasForeignKey("CentroCustoId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AgenciaOS.Models.Cliente", "Cliente")
+                        .WithMany()
+                        .HasForeignKey("ClienteId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AgenciaOS.Models.Contrato", "Contrato")
+                        .WithMany()
+                        .HasForeignKey("ContratoId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AgenciaOS.Models.Usuario", "Responsavel")
+                        .WithMany()
+                        .HasForeignKey("ResponsavelId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CentroCusto");
+
+                    b.Navigation("Cliente");
+
+                    b.Navigation("Contrato");
+
+                    b.Navigation("Responsavel");
+                });
+
+            modelBuilder.Entity("AgenciaOS.Models.OrcamentoItem", b =>
+                {
+                    b.HasOne("AgenciaOS.Models.Agencia", null)
+                        .WithMany()
+                        .HasForeignKey("AgenciaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AgenciaOS.Models.CategoriaFinanceira", "CategoriaFinanceira")
+                        .WithMany()
+                        .HasForeignKey("CategoriaFinanceiraId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AgenciaOS.Models.Orcamento", "Orcamento")
+                        .WithMany("Itens")
+                        .HasForeignKey("OrcamentoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CategoriaFinanceira");
+
+                    b.Navigation("Orcamento");
+                });
+
             modelBuilder.Entity("AgenciaOS.Models.Pagamento", b =>
                 {
                     b.HasOne("AgenciaOS.Models.Agencia", null)
@@ -3373,6 +3834,51 @@ namespace AgenciaOS.Migrations
                     b.Navigation("Contrato");
 
                     b.Navigation("Fornecedor");
+                });
+
+            modelBuilder.Entity("AgenciaOS.Models.RegraComissao", b =>
+                {
+                    b.HasOne("AgenciaOS.Models.Agencia", null)
+                        .WithMany()
+                        .HasForeignKey("AgenciaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AgenciaOS.Models.CategoriaFinanceira", "CategoriaFinanceira")
+                        .WithMany()
+                        .HasForeignKey("CategoriaFinanceiraId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AgenciaOS.Models.Cliente", "Cliente")
+                        .WithMany()
+                        .HasForeignKey("ClienteId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AgenciaOS.Models.Contrato", "Contrato")
+                        .WithMany()
+                        .HasForeignKey("ContratoId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AgenciaOS.Models.Orcamento", "Orcamento")
+                        .WithMany()
+                        .HasForeignKey("OrcamentoId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AgenciaOS.Models.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CategoriaFinanceira");
+
+                    b.Navigation("Cliente");
+
+                    b.Navigation("Contrato");
+
+                    b.Navigation("Orcamento");
+
+                    b.Navigation("Usuario");
                 });
 
             modelBuilder.Entity("AgenciaOS.Models.RelatorioMarketing", b =>
@@ -3569,6 +4075,13 @@ namespace AgenciaOS.Migrations
                     b.Navigation("Historico");
 
                     b.Navigation("Liquidacoes");
+                });
+
+            modelBuilder.Entity("AgenciaOS.Models.Orcamento", b =>
+                {
+                    b.Navigation("Historico");
+
+                    b.Navigation("Itens");
                 });
 
             modelBuilder.Entity("AgenciaOS.Models.RecorrenciaFinanceira", b =>

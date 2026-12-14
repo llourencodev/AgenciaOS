@@ -1,0 +1,215 @@
+@model List<AgenciaOS.Models.Comissao>
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@inject AcessoFinanceiro Acesso
+@{
+    ViewData["Title"] = "Comissões";
+    var perms = await Acesso.PermissoesAsync(User);
+    var totais = ViewData["Totais"] as Dictionary<StatusComissao, (decimal Total, int Qtd)> ?? [];
+    var usuarios = ViewData["Usuarios"] as List<Usuario> ?? [];
+    var contas = ViewData["Contas"] as List<ContaBancaria> ?? [];
+    var status = (string)ViewData["Status"]!;
+    var usuarioId = ViewData["UsuarioId"] as string;
+    var de = ViewData["De"] as DateTime?;
+    var ate = ViewData["Ate"] as DateTime?;
+    var pagina = (int)ViewData["Pagina"]!;
+    var total = (int)ViewData["Total"]!;
+    var paginas = Math.Max(1, (int)Math.Ceiling(total / (double)AgenciaOS.Controllers.ComissoesController.PorPagina));
+    var temRegras = ViewData["TemRegras"] as bool? == true;
+    (decimal Total, int Qtd) T(StatusComissao s) => totais.TryGetValue(s, out var v) ? v : (0m, 0);
+    var podeAprovar = perms.Contains(PermissoesFinanceiras.AprovarPagamentos);
+    var podeLancar = perms.Contains(PermissoesFinanceiras.Lancar);
+    var podeCancelar = perms.Contains(PermissoesFinanceiras.CancelarEstornar);
+    var url = Context.Request.Path + Context.Request.QueryString;
+    var hoje = DataFinanceira.Hoje;
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-percent me-2 text-primary"></i>Comissões</h1>
+        <p>Apuradas automaticamente sobre cada recebimento (valor recebido do principal, sem juros), pelas regras ativas. Aprovadas viram conta a pagar.</p>
+    </div>
+    <a asp-action="Regras" class="btn btn-outline-secondary"><i class="bi bi-sliders me-1"></i> Regras de comissão</a>
+</div>
+
+@if (!temRegras)
+{
+    <div class="alert alert-info text-sm"><i class="bi bi-info-circle me-1"></i>Nenhuma regra cadastrada ainda. Crie uma regra (colaborador, percentual e, se quiser, cliente, contrato, categoria ou projeto) em <a asp-action="Regras">Regras de comissão</a>.</div>
+}
+
+<div class="row g-3 mb-4">
+    @foreach (var (st, cor) in new[] { (StatusComissao.Pendente, "var(--warning)"), (StatusComissao.Aprovada, "#0ea5e9"), (StatusComissao.Lancada, "var(--success)"), (StatusComissao.Cancelada, "#94a3b8") })
+    {
+        var v = T(st);
+        <div class="col-6 col-lg-3">
+            <a asp-action="Index" asp-route-status="@st" asp-route-usuarioId="@usuarioId" asp-route-de="@de?.ToString("yyyy-MM-dd")" asp-route-ate="@ate?.ToString("yyyy-MM-dd")" class="text-decoration-none">
+                <div class="card text-center py-3 px-2 h-100" style="border-top:3px solid @cor;">
+                    <div class="fw-800 fs-5 text-body">@Dinheiro.Formatar(v.Total)</div>
+                    <div class="text-muted small">@TextosGestao.Status(st) · @v.Qtd</div>
+                </div>
+            </a>
+        </div>
+    }
+</div>
+
+<form method="get" asp-action="Index" class="filter-bar">
+    <select name="status" class="form-select form-select-sm" style="width:190px;" aria-label="Situação">
+        <option value="abertas" selected="@(status == "abertas")">Pendentes e aprovadas</option>
+        @foreach (var st in Enum.GetValues<StatusComissao>())
+        {
+            <option value="@st" selected="@(status == st.ToString())">@TextosGestao.Status(st)</option>
+        }
+        <option value="todas" selected="@(status == "todas")">Todas</option>
+    </select>
+    <select name="usuarioId" class="form-select form-select-sm" style="width:200px;" aria-label="Colaborador">
+        <option value="">Todos os colaboradores</option>
+        @foreach (var u in usuarios) { <option value="@u.Id" selected="@(usuarioId == u.Id)">@u.NomeCompleto</option> }
+    </select>
+    <label class="text-sm text-muted" for="filtroDe">Recebimento de</label>
+    <input type="date" name="de" id="filtroDe" value="@de?.ToString("yyyy-MM-dd")" class="form-control form-control-sm" style="width:150px;" />
+    <label class="text-sm text-muted" for="filtroAte">até</label>
+    <input type="date" name="ate" id="filtroAte" value="@ate?.ToString("yyyy-MM-dd")" class="form-control form-control-sm" style="width:150px;" />
+    <button class="btn btn-primary btn-sm px-3"><i class="bi bi-funnel me-1"></i>Filtrar</button>
+</form>
+
+<form method="post" id="formComissoes">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="returnUrl" value="@url" />
+    <div class="card">
+        @if (Model.Any())
+        {
+            <div class="d-flex flex-wrap gap-2 align-items-center p-3 border-bottom" id="barraSelecao">
+                <span class="text-sm text-muted me-auto"><span id="qtdSel">0</span> selecionada(s) · <span class="fw-700" id="totSel">R$ 0,00</span></span>
+                @if (podeAprovar)
+                {
+                    <button class="btn btn-sm btn-outline-primary" formaction="@Url.Action("Aprovar")" data-precisa="Pendente" disabled><i class="bi bi-check2 me-1"></i>Aprovar</button>
+                }
+                @if (podeLancar)
+                {
+                    <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#modalLancar" data-precisa="Aprovada" disabled><i class="bi bi-receipt me-1"></i>Gerar conta a pagar</button>
+                }
+                @if (podeCancelar)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#modalCancelar" data-precisa="Cancelavel" disabled>Cancelar</button>
+                }
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0 align-middle text-sm">
+                    <thead>
+                        <tr>
+                            <th style="width:36px;"><input type="checkbox" class="form-check-input" id="selTodas" aria-label="Selecionar todas" /></th>
+                            <th>Recebimento</th><th>Colaborador</th><th>Origem</th><th class="text-end">Base</th><th class="text-end">%</th><th class="text-end">Comissão</th><th>Situação</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in Model)
+                        {
+                            <tr class="@(c.Status == StatusComissao.Cancelada ? "text-muted" : "")">
+                                <td>
+                                    @if (c.Status != StatusComissao.Lancada && c.Status != StatusComissao.Cancelada)
+                                    {
+                                        <input type="checkbox" class="form-check-input sel" name="ids" value="@c.Id" data-status="@c.Status" data-usuario="@c.UsuarioId" data-valor="@c.Valor.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-label="Selecionar comissão" />
+                                    }
+                                </td>
+                                <td class="text-nowrap">@c.DataReferencia.ToString("dd/MM/yyyy")</td>
+                                <td>@c.Usuario?.NomeCompleto<div class="text-xs text-muted">@c.Regra?.Nome</div></td>
+                                <td>
+                                    <a asp-controller="Financeiro" asp-action="Detalhes" asp-route-id="@c.FinanceiroId" class="text-reset">@c.Financeiro?.Descricao</a>
+                                    <div class="text-xs text-muted">@c.Financeiro?.Cliente?.NomeEmpresa</div>
+                                    @if (c.Ajuste) { <span class="badge bg-warning text-dark">ajuste de estorno</span> }
+                                </td>
+                                <td class="text-end text-nowrap">@Dinheiro.Formatar(c.ValorBase)</td>
+                                <td class="text-end text-nowrap">@c.Percentual.ToString("0.##", DataFinanceira.PtBr)%</td>
+                                <td class="text-end text-nowrap fw-700 @(c.Valor < 0 ? "text-danger" : "")">@Dinheiro.Formatar(c.Valor)</td>
+                                <td>
+                                    <span class="badge @TextosGestao.Classe(c.Status)">@TextosGestao.Status(c.Status)</span>
+                                    @if (c.TituloPagamentoId != null) { <div><a asp-controller="Financeiro" asp-action="Detalhes" asp-route-id="@c.TituloPagamentoId" class="text-xs">conta a pagar</a></div> }
+                                    @if (c.MotivoCancelamento != null) { <div class="text-xs text-muted">@c.MotivoCancelamento</div> }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (paginas > 1)
+            {
+                <div class="d-flex justify-content-between align-items-center p-3 text-sm">
+                    <span class="text-muted">@total comissão(ões)</span>
+                    <div class="btn-group">
+                        @if (pagina > 1) { <a class="btn btn-sm btn-outline-secondary" asp-action="Index" asp-route-status="@status" asp-route-usuarioId="@usuarioId" asp-route-de="@de?.ToString("yyyy-MM-dd")" asp-route-ate="@ate?.ToString("yyyy-MM-dd")" asp-route-pagina="@(pagina - 1)">Anterior</a> }
+                        <span class="btn btn-sm btn-outline-secondary disabled">@pagina de @paginas</span>
+                        @if (pagina < paginas) { <a class="btn btn-sm btn-outline-secondary" asp-action="Index" asp-route-status="@status" asp-route-usuarioId="@usuarioId" asp-route-de="@de?.ToString("yyyy-MM-dd")" asp-route-ate="@ate?.ToString("yyyy-MM-dd")" asp-route-pagina="@(pagina + 1)">Próxima</a> }
+                    </div>
+                </div>
+            }
+        }
+        else
+        {
+            <div class="empty-state">
+                <i class="bi bi-percent empty-state-icon text-primary"></i>
+                <h5>Nenhuma comissão neste filtro</h5>
+                <p>As comissões aparecem aqui assim que um recebimento coberto por uma regra ativa é registrado.</p>
+            </div>
+        }
+    </div>
+
+    <div class="modal fade" id="modalLancar" tabindex="-1" aria-labelledby="tituloLancar" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header"><h5 class="modal-title" id="tituloLancar">Gerar conta a pagar</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+                <div class="modal-body">
+                    <p class="text-sm text-muted">Cria uma conta a pagar (categoria "Comissões") com o total selecionado: <span class="fw-700" id="totLancar"></span>. As comissões ficam como lançadas; se a conta for cancelada, elas voltam a aprovadas.</p>
+                    <div class="row g-3">
+                        <div class="col-6"><label class="form-label" for="vencimento">Vencimento *</label><input type="date" name="vencimento" id="vencimento" value="@hoje.AddDays(5).ToString("yyyy-MM-dd")" class="form-control" /></div>
+                        <div class="col-6"><label class="form-label" for="competencia">Competência</label><input type="date" name="competencia" id="competencia" value="@hoje.ToString("yyyy-MM-dd")" class="form-control" /></div>
+                        <div class="col-12">
+                            <label class="form-label" for="contaBancariaId">Conta prevista</label>
+                            <select name="contaBancariaId" id="contaBancariaId" class="form-select">
+                                <option value="">Nenhuma</option>
+                                @foreach (var c in contas) { <option value="@c.Id">@c.Nome</option> }
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Voltar</button><button class="btn btn-primary" formaction="@Url.Action("Lancar")">Gerar conta a pagar</button></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="modalCancelar" tabindex="-1" aria-labelledby="tituloCancelarC" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header"><h5 class="modal-title" id="tituloCancelarC">Cancelar comissões</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+                <div class="modal-body">
+                    <label class="form-label" for="motivo">Motivo *</label>
+                    <textarea name="motivo" id="motivo" class="form-control" rows="2" maxlength="500"></textarea>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Voltar</button><button class="btn btn-danger" formaction="@Url.Action("Cancelar")">Cancelar comissões</button></div>
+            </div>
+        </div>
+    </div>
+</form>
+
+@section Scripts {
+    <script>
+    (() => {
+        const sels = [...document.querySelectorAll('.sel')];
+        const brl = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        const atualizar = () => {
+            const marcadas = sels.filter(s => s.checked);
+            const total = marcadas.reduce((t, s) => t + parseFloat(s.dataset.valor), 0);
+            document.getElementById('qtdSel') && (document.getElementById('qtdSel').textContent = marcadas.length);
+            document.getElementById('totSel') && (document.getElementById('totSel').textContent = brl(total));
+            document.getElementById('totLancar') && (document.getElementById('totLancar').textContent = brl(total));
+            const todas = st => marcadas.length > 0 && marcadas.every(s => s.dataset.status === st);
+            const umColaborador = new Set(marcadas.map(s => s.dataset.usuario)).size === 1;
+            document.querySelectorAll('[data-precisa]').forEach(b => {
+                const p = b.dataset.precisa;
+                b.disabled = p === 'Cancelavel' ? marcadas.length === 0 : !(todas(p) && (p !== 'Aprovada' || (umColaborador && total > 0)));
+            });
+        };
+        sels.forEach(s => s.addEventListener('change', atualizar));
+        document.getElementById('selTodas')?.addEventListener('change', e => { sels.forEach(s => s.checked = e.target.checked); atualizar(); });
+        atualizar();
+    })();
+    </script>
+}

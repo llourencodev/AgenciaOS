@@ -1,0 +1,161 @@
+@model AgenciaOS.ViewModels.Dre
+@using AgenciaOS.Models
+@using AgenciaOS.ViewModels
+@using AgenciaOS.Services.Financeiro
+@{
+    ViewData["Title"] = "DRE gerencial";
+    var f = Model.Filtro;
+    var pt = DataFinanceira.PtBr;
+    var clientes = ViewData["Clientes"] as List<Cliente> ?? [];
+    var centros = ViewData["Centros"] as List<CentroCusto> ?? [];
+    var orcamentos = ViewData["Orcamentos"] as List<Orcamento> ?? [];
+    var caixa = f.Regime == "caixa";
+    string V(decimal v) => v == 0 ? "—" : v.ToString("#,##0.00;(#,##0.00)", pt);
+    string? Link(LinhaDre l, int? i)
+    {
+        if (l.Tipo != TipoLinhaDre.Categoria || l.CategoriaId == null || l.TipoTitulo == null) return null;
+        var ini = i is { } x ? Model.Meses[x] : Model.Meses[0];
+        var fim = (i is { } y ? Model.Meses[y] : Model.Meses[^1]).AddMonths(1).AddDays(-1);
+        return Url.Action(l.TipoTitulo == TipoFinanceiro.Entrada ? "ContasReceber" : "ContasPagar", "Financeiro", new
+        {
+            Base = caixa ? "pagamento" : "competencia", De = ini.ToString("yyyy-MM-dd"), Ate = fim.ToString("yyyy-MM-dd"),
+            CategoriaId = l.CategoriaId, ClienteId = f.ClienteId, CentroCustoId = f.CentroCustoId, OrcamentoId = f.OrcamentoId, Status = "ativos"
+        });
+    }
+    var resultado = Model.TotalResultado;
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-table me-2 text-primary"></i>DRE gerencial</h1>
+        <p>@(caixa ? "Regime de caixa: pela data em que o dinheiro entrou ou saiu" : "Regime de competência: pelo mês a que a receita ou despesa pertence") · @Model.Meses[0].ToString("MM/yyyy") a @Model.Meses[^1].ToString("MM/yyyy") · valores em R$, despesas entre parênteses</p>
+    </div>
+    <a asp-controller="Financeiro" asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-grid me-1"></i> Visão geral</a>
+</div>
+
+<form method="get" asp-action="Index" class="filter-bar">
+    <div class="btn-group btn-group-sm" role="group" aria-label="Regime">
+        <input type="radio" class="btn-check" name="Regime" id="regComp" value="competencia" checked="@(!caixa)" onchange="this.form.submit()" />
+        <label class="btn btn-outline-primary" for="regComp">Competência</label>
+        <input type="radio" class="btn-check" name="Regime" id="regCaixa" value="caixa" checked="@caixa" onchange="this.form.submit()" />
+        <label class="btn btn-outline-primary" for="regCaixa">Caixa</label>
+    </div>
+    <select name="Ano" class="form-select form-select-sm" style="width:100px;" aria-label="Ano">
+        @for (var a = DataFinanceira.Hoje.Year + 1; a >= DataFinanceira.Hoje.Year - 6; a--) { <option value="@a" selected="@(f.Ano == a)">@a</option> }
+    </select>
+    <select name="MesInicio" class="form-select form-select-sm" style="width:130px;" aria-label="Mês inicial">
+        @for (var m = 1; m <= 12; m++) { <option value="@m" selected="@(f.MesInicio == m)">de @(new DateTime(2000, m, 1).ToString("MMM", pt))</option> }
+    </select>
+    <select name="MesFim" class="form-select form-select-sm" style="width:130px;" aria-label="Mês final">
+        @for (var m = 1; m <= 12; m++) { <option value="@m" selected="@(f.MesFim == m)">até @(new DateTime(2000, m, 1).ToString("MMM", pt))</option> }
+    </select>
+    <select name="CentroCustoId" class="form-select form-select-sm" style="width:170px;" aria-label="Centro de custo">
+        <option value="">Todos os centros</option>
+        @foreach (var c in centros) { <option value="@c.Id" selected="@(f.CentroCustoId == c.Id)">@c.Nome</option> }
+    </select>
+    <select name="ClienteId" class="form-select form-select-sm" style="width:170px;" aria-label="Cliente">
+        <option value="">Todos os clientes</option>
+        @foreach (var c in clientes) { <option value="@c.Id" selected="@(f.ClienteId == c.Id)">@c.NomeEmpresa</option> }
+    </select>
+    <select name="OrcamentoId" class="form-select form-select-sm" style="width:170px;" aria-label="Projeto ou campanha">
+        <option value="">Todos os projetos</option>
+        @foreach (var o in orcamentos) { <option value="@o.Id" selected="@(f.OrcamentoId == o.Id)">@o.Nome</option> }
+    </select>
+    <button class="btn btn-primary btn-sm px-3"><i class="bi bi-funnel me-1"></i>Atualizar</button>
+</form>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3"><div class="card text-center py-3 px-2 h-100" style="border-top:3px solid var(--success);"><div class="fw-800 fs-5 text-success">@Dinheiro.Formatar(Model.TotalReceitaBruta)</div><div class="text-muted small">Receita bruta</div></div></div>
+    <div class="col-6 col-lg-3"><div class="card text-center py-3 px-2 h-100" style="border-top:3px solid #ef4444;"><div class="fw-800 fs-5 text-danger">@Dinheiro.Formatar(Model.TotalSaidas)</div><div class="text-muted small">Total de despesas</div></div></div>
+    <div class="col-6 col-lg-3"><div class="card text-center py-3 px-2 h-100" style="border-top:3px solid var(--primary);"><div class="fw-800 fs-5 @(resultado < 0 ? "text-danger" : "")" style="@(resultado < 0 ? "" : "color:var(--primary);")">@Dinheiro.Formatar(resultado)</div><div class="text-muted small">Resultado líquido</div></div></div>
+    <div class="col-6 col-lg-3"><div class="card text-center py-3 px-2 h-100" style="border-top:3px solid #8b5cf6;"><div class="fw-800 fs-5" style="color:#8b5cf6;">@(Model.Margem is { } mg ? mg.ToString("0.#", pt) + "%" : "—")</div><div class="text-muted small">Margem líquida</div></div></div>
+</div>
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-sm mb-0 align-middle text-sm dre">
+            <thead>
+                <tr>
+                    <th class="dre-rotulo">Conta</th>
+                    @foreach (var m in Model.Meses) { <th class="text-end text-nowrap">@m.ToString("MMM/yy", pt)</th> }
+                    <th class="text-end">Total</th>
+                    <th class="text-end">% RB</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var l in Model.Linhas)
+                {
+                    var cls = l.Tipo switch
+                    {
+                        TipoLinhaDre.Grupo => "dre-grupo",
+                        TipoLinhaDre.Subtotal => "dre-subtotal",
+                        TipoLinhaDre.Percentual => "dre-percentual",
+                        _ => "dre-categoria"
+                    };
+                    <tr class="@cls">
+                        <td class="dre-rotulo">@(l.Tipo == TipoLinhaDre.Subtotal ? "= " : "")@l.Rotulo</td>
+                        @for (var i = 0; i < l.Valores.Length; i++)
+                        {
+                            var v = l.Valores[i];
+                            <td class="text-end text-nowrap @(v < 0 && l.Tipo != TipoLinhaDre.Percentual ? "text-danger" : "")">
+                                @if (l.Tipo == TipoLinhaDre.Percentual)
+                                {
+                                    @(Model.ReceitaBruta[i] > 0 ? v.ToString("0.#", pt) + "%" : "—")
+                                }
+                                else if (Link(l, i) is { } href && v != 0)
+                                {
+                                    <a href="@href" class="text-reset">@V(v)</a>
+                                }
+                                else
+                                {
+                                    @V(v)
+                                }
+                            </td>
+                        }
+                        <td class="text-end text-nowrap fw-700 @(l.Total < 0 && l.Tipo != TipoLinhaDre.Percentual ? "text-danger" : "")">
+                            @if (l.Tipo == TipoLinhaDre.Percentual)
+                            {
+                                @(l.TotalPercentual is { } tp ? tp.ToString("0.#", pt) + "%" : "—")
+                            }
+                            else if (Link(l, null) is { } href && l.Total != 0)
+                            {
+                                <a href="@href" class="text-reset">@V(l.Total)</a>
+                            }
+                            else
+                            {
+                                @V(l.Total)
+                            }
+                        </td>
+                        <td class="text-end text-nowrap text-muted">
+                            @if (l.Tipo != TipoLinhaDre.Percentual && Model.TotalReceitaBruta > 0 && l.Total != 0)
+                            {
+                                @((l.Total / Model.TotalReceitaBruta * 100).ToString("0.#", pt))<text>%</text>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <div class="card-footer text-xs text-muted">
+        @if (caixa)
+        {
+            <text>Caixa: principal de cada pagamento/recebimento válido (estornos não entram), pela data em que ocorreu. Transferências entre contas não entram.</text>
+        }
+        else
+        {
+            <text>Competência: lançamentos não cancelados, pela data de competência, com o valor do título (original − desconto + juros). Pagos ou não.</text>
+        }
+        Juros e descontos negociados na hora do pagamento entram no resultado financeiro pela data do pagamento. Clique num valor para ver os lançamentos.
+    </div>
+</div>
+
+<style>
+    .dre .dre-rotulo { position: sticky; left: 0; background: #fff; min-width: 240px; z-index: 1; }
+    .dre thead .dre-rotulo { background: transparent; position: static; }
+    .dre .dre-grupo td { font-weight: 700; background: #f8fafc; }
+    .dre .dre-grupo .dre-rotulo { background: #f8fafc; }
+    .dre .dre-categoria .dre-rotulo { padding-left: 1.75rem; color: #475569; }
+    .dre .dre-subtotal td { font-weight: 800; background: #eef2ff; border-top: 2px solid #c7d2fe; }
+    .dre .dre-subtotal .dre-rotulo { background: #eef2ff; }
+    .dre .dre-percentual td { font-style: italic; color: #64748b; }
+</style>
