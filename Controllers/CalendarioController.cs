@@ -18,6 +18,19 @@ public class CalendarioController(ApplicationDbContext db, UserManager<Usuario> 
         return db.Conteudos.Where(c => clientes.Contains(c.ClienteId));
     }
 
+    /// <summary>Mesma regra da lista de Tarefas: equipe vê todas; colaborador externo, as dele; cliente, as do próprio cliente.</summary>
+    private IQueryable<Tarefa> TarefasVisiveis(AcessoService.Escopo escopo)
+    {
+        var q = db.Tarefas.AsQueryable();
+        if (escopo.EhColaboradorExterno) return q.Where(t => t.ResponsavelId == escopo.Usuario.Id);
+        if (escopo.EhCliente)
+        {
+            var proprio = escopo.ClienteProprioId;
+            return q.Where(t => proprio != null && t.ClienteId == proprio);
+        }
+        return escopo.EhInterno ? q : q.Where(_ => false);
+    }
+
     public async Task<IActionResult> Index(int? clienteId, int? mes, int? ano)
     {
         mes ??= DateTime.Now.Month;
@@ -33,6 +46,22 @@ public class CalendarioController(ApplicationDbContext db, UserManager<Usuario> 
             .OrderBy(c => c.DataPrevista)
             .ToListAsync();
 
+        // Tarefas com prazo no mês, com a mesma regra de visibilidade da tela de Tarefas
+        var tarefas = new List<Tarefa>();
+        var abas = escopo?.Usuario.AbasPermitidas?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
+        var veTarefas = escopo != null && (abas.Length == 0 || User.IsInRole("Admin") || abas.Contains("Tarefas"));
+        if (veTarefas)
+        {
+            var inicio = new DateTime(ano.Value, mes.Value, 1);
+            var fim = inicio.AddMonths(1);
+            var qt = TarefasVisiveis(escopo!).Include(t => t.Cliente).Include(t => t.Responsavel)
+                .Where(t => t.Prazo != null && t.Prazo >= inicio && t.Prazo < fim);
+            if (clienteId.HasValue) qt = qt.Where(t => t.ClienteId == clienteId);
+            tarefas = await qt.OrderBy(t => t.Prazo).ThenBy(t => t.Titulo).ToListAsync();
+        }
+
+        ViewData["Tarefas"] = tarefas;
+        ViewData["VeTarefas"] = veTarefas;
         ViewData["Mes"] = mes;
         ViewData["Ano"] = ano;
         ViewData["ClienteId"] = clienteId;

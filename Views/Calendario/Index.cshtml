@@ -6,15 +6,23 @@
     var ano = (int)ViewData["Ano"]!;
     var clienteId = ViewData["ClienteId"];
     var clientes = ViewData["Clientes"] as IEnumerable<Cliente> ?? [];
+    var tarefas = ViewData["Tarefas"] as List<Tarefa> ?? [];
+    var veTarefas = ViewData["VeTarefas"] as bool? == true;
+    var interno = User.IsInRole("Admin") || User.IsInRole("Equipe");
+    var pt = new System.Globalization.CultureInfo("pt-BR");
 
     var primeiroDia = new DateTime(ano, mes, 1);
     var ultimoDia = primeiroDia.AddMonths(1).AddDays(-1);
     var inicioGrade = primeiroDia.AddDays(-(int)primeiroDia.DayOfWeek);
     var fimGrade = ultimoDia.AddDays(6 - (int)ultimoDia.DayOfWeek);
+    var mesAnterior = primeiroDia.AddMonths(-1);
+    var mesSeguinte = primeiroDia.AddMonths(1);
+    var hojeData = DateTime.Today;
 
     var conteudosPorDia = Model.GroupBy(c => c.DataPrevista.Date).ToDictionary(g => g.Key, g => g.ToList());
+    var tarefasPorDia = tarefas.GroupBy(t => t.Prazo!.Value.Date).ToDictionary(g => g.Key, g => g.ToList());
 
-    string NomeMes(int m) => new DateTime(2000, m, 1).ToString("MMMM", new System.Globalization.CultureInfo("pt-BR"));
+    string NomeMes(DateTime d) => d.ToString("MMMM", pt);
     string BadgeClass(StatusConteudo s) => s switch {
         StatusConteudo.Aprovado => "event-approved",
         StatusConteudo.Publicado => "event-published",
@@ -22,120 +30,279 @@
         StatusConteudo.AjusteSolicitado => "event-adjust",
         _ => "event-default"
     };
+    string StatusTexto(StatusConteudo s) => s switch {
+        StatusConteudo.PautaCriada => "Pauta criada",
+        StatusConteudo.AguardandoGravacao => "Aguardando gravação",
+        StatusConteudo.AguardandoEdicao => "Aguardando edição",
+        StatusConteudo.RevisaoInterna => "Revisão interna",
+        StatusConteudo.AguardandoAprovacao => "Aguardando aprovação",
+        StatusConteudo.Aprovado => "Aprovado",
+        StatusConteudo.AjusteSolicitado => "Ajuste solicitado",
+        StatusConteudo.Publicado => "Publicado",
+        _ => s.ToString()
+    };
+    string IconeConteudo(TipoConteudo t) => t switch {
+        TipoConteudo.Reels => "camera-reels-fill",
+        TipoConteudo.Story => "phone-fill",
+        TipoConteudo.Carrossel => "images",
+        TipoConteudo.Anuncio => "megaphone-fill",
+        TipoConteudo.Institucional => "building-fill",
+        _ => "grid-3x3-gap-fill"
+    };
+    string StatusTarefaTexto(StatusTarefa s) => s switch {
+        StatusTarefa.Pendente => "Pendente",
+        StatusTarefa.EmAndamento => "Em andamento",
+        StatusTarefa.AguardandoRevisao => "Aguardando revisão",
+        StatusTarefa.Concluido => "Concluída",
+        _ => s.ToString()
+    };
+    string LinkTarefa(Tarefa t) => interno ? Url.Action("Edit", "Tarefas", new { id = t.Id })! : Url.Action("Index", "Tarefas")!;
+    // Atrasada só depois do dia do prazo (o prazo é uma data, sem hora)
+    bool Atrasada(Tarefa t) => t.Status != StatusTarefa.Concluido && t.Prazo!.Value.Date < hojeData;
+    var atrasadas = tarefas.Count(Atrasada);
 }
 
 <div class="page-header">
     <div class="page-header-left">
-        <h1>Calendário de Conteúdo</h1>
-        <p style="text-transform:capitalize;">@NomeMes(mes) de @ano</p>
+        <h1><i class="bi bi-calendar3-week me-2 text-primary"></i>Calendário de Conteúdo</h1>
+        <p>
+            @Model.Count() @(Model.Count() == 1 ? "conteúdo" : "conteúdos")
+            @if (veTarefas)
+            {
+                <text> · @tarefas.Count @(tarefas.Count == 1 ? "tarefa" : "tarefas") com prazo no mês</text>
+                @if (atrasadas > 0) { <span class="text-danger fw-600"> · @atrasadas atrasada@(atrasadas == 1 ? "" : "s")</span> }
+            }
+        </p>
     </div>
-    <div class="d-flex gap-2">
-        @if (User.IsInRole("Admin") || User.IsInRole("Equipe"))
-        {
-            <a asp-action="Create" asp-route-clienteId="@clienteId" class="btn btn-primary"><i class="bi bi-plus-lg"></i> Nova Pauta</a>
-        }
-    </div>
+    @if (interno)
+    {
+        <div class="d-flex gap-2 flex-wrap">
+            @if (veTarefas)
+            {
+                <a asp-controller="Tarefas" asp-action="Create" class="btn btn-outline-secondary"><i class="bi bi-check2-square me-1"></i>Nova tarefa</a>
+            }
+            <a asp-action="Create" asp-route-clienteId="@clienteId" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i>Nova pauta</a>
+        </div>
+    }
 </div>
 
-<div class="filter-bar">
-    <form method="get" class="d-flex gap-2" style="flex-wrap:wrap;">
-        <select name="clienteId" class="form-select" style="width:200px;">
+<div class="cal-toolbar">
+    <div class="cal-nav">
+        <a asp-action="Index" asp-route-mes="@mesAnterior.Month" asp-route-ano="@mesAnterior.Year" asp-route-clienteId="@clienteId" class="cal-nav-btn" title="Mês anterior"><i class="bi bi-chevron-left"></i></a>
+        <div class="cal-nav-mes">
+            <span class="cal-nav-nome">@NomeMes(primeiroDia)</span>
+            <span class="cal-nav-ano">@ano</span>
+        </div>
+        <a asp-action="Index" asp-route-mes="@mesSeguinte.Month" asp-route-ano="@mesSeguinte.Year" asp-route-clienteId="@clienteId" class="cal-nav-btn" title="Próximo mês"><i class="bi bi-chevron-right"></i></a>
+        @if (mes != hojeData.Month || ano != hojeData.Year)
+        {
+            <a asp-action="Index" asp-route-clienteId="@clienteId" class="btn btn-sm btn-outline-primary ms-1">Hoje</a>
+        }
+    </div>
+
+    <form method="get" class="d-flex gap-2 align-items-center">
+        <input type="hidden" name="mes" value="@mes" />
+        <input type="hidden" name="ano" value="@ano" />
+        <i class="bi bi-person-badge text-muted"></i>
+        <select name="clienteId" class="form-select form-select-sm" style="width:220px;" onchange="this.form.submit()" aria-label="Cliente">
             <option value="">Todos os clientes</option>
             @foreach (var c in clientes)
             {
                 <option value="@c.Id" selected="@(clienteId?.ToString() == c.Id.ToString())">@c.NomeEmpresa</option>
             }
         </select>
-        <div class="d-flex gap-1 align-items-center">
-            <a asp-action="Index" asp-route-mes="@(mes == 1 ? 12 : mes - 1)" asp-route-ano="@(mes == 1 ? ano - 1 : ano)" asp-route-clienteId="@clienteId" class="btn btn-outline btn-sm"><i class="bi bi-chevron-left"></i></a>
-            <span class="fw-600" style="min-width:130px;text-align:center;text-transform:capitalize;">@NomeMes(mes) @ano</span>
-            <a asp-action="Index" asp-route-mes="@(mes == 12 ? 1 : mes + 1)" asp-route-ano="@(mes == 12 ? ano + 1 : ano)" asp-route-clienteId="@clienteId" class="btn btn-outline btn-sm"><i class="bi bi-chevron-right"></i></a>
-        </div>
-        <button type="submit" class="btn btn-outline">Filtrar</button>
+        <noscript><button type="submit" class="btn btn-sm btn-outline-secondary">Filtrar</button></noscript>
     </form>
-</div>
 
-<!-- Legenda -->
-<div class="d-flex gap-3 mb-3" style="flex-wrap:wrap;">
-    <div class="d-flex align-items-center gap-1" style="font-size:11px;"><span style="width:10px;height:10px;background:#d1fae5;border-radius:3px;display:inline-block;"></span>Aprovado</div>
-    <div class="d-flex align-items-center gap-1" style="font-size:11px;"><span style="width:10px;height:10px;background:#dbeafe;border-radius:3px;display:inline-block;"></span>Publicado</div>
-    <div class="d-flex align-items-center gap-1" style="font-size:11px;"><span style="width:10px;height:10px;background:#fef3c7;border-radius:3px;display:inline-block;"></span>Aguardando</div>
-    <div class="d-flex align-items-center gap-1" style="font-size:11px;"><span style="width:10px;height:10px;background:#fee2e2;border-radius:3px;display:inline-block;"></span>Ajuste</div>
-    <div class="d-flex align-items-center gap-1" style="font-size:11px;"><span style="width:10px;height:10px;background:#f1f5f9;border-radius:3px;display:inline-block;"></span>Em andamento</div>
-</div>
-
-<div class="cal-grid">
-    @foreach (var dia in new[] { "Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb" })
+    @if (veTarefas)
     {
-        <div class="cal-header-day">@dia</div>
-    }
-
-    @for (var d = inicioGrade; d <= fimGrade; d = d.AddDays(1))
-    {
-        var outroMes = d.Month != mes;
-        var hoje = d.Date == DateTime.Today;
-        var eventos = conteudosPorDia.GetValueOrDefault(d.Date, []);
-        <div class="cal-cell @(outroMes ? "other-month" : "") @(hoje ? "today" : "")">
-            <div class="cal-day-num">@d.Day</div>
-            @foreach (var ev in eventos.Take(3))
-            {
-                <a asp-action="Details" asp-route-id="@ev.Id" class="cal-event @BadgeClass(ev.Status)" title="@ev.Titulo — @ev.Tipo">
-                    @ev.Titulo
-                </a>
-            }
-            @if (eventos.Count > 3)
-            {
-                <div class="cal-event event-default">+@(eventos.Count - 3) mais</div>
-            }
-            @if (!outroMes && (User.IsInRole("Admin") || User.IsInRole("Equipe")))
-            {
-                <a asp-action="Create" asp-route-data="@d.ToString("yyyy-MM-dd")" asp-route-clienteId="@clienteId" class="cal-add-btn" title="Adicionar">
-                    <i class="bi bi-plus" style="font-size:11px;color:var(--text-muted);opacity:.5;"></i>
-                </a>
-            }
+        <div class="cal-mostrar btn-group btn-group-sm" role="group" aria-label="Mostrar">
+            <button type="button" class="btn btn-outline-secondary active" data-mostrar="tudo">Tudo</button>
+            <button type="button" class="btn btn-outline-secondary" data-mostrar="conteudo"><i class="bi bi-image me-1"></i>Conteúdos</button>
+            <button type="button" class="btn btn-outline-secondary" data-mostrar="tarefa"><i class="bi bi-check2-square me-1"></i>Tarefas</button>
         </div>
     }
 </div>
 
-<!-- Lista de conteúdos do mês -->
-<div class="card mt-4">
-    <div class="card-header"><span class="card-title">Conteúdos do Mês (@Model.Count())</span></div>
-    <div class="card-body p-0">
-        @if (Model.Any())
+<div class="cal-legenda">
+    <span><i class="cal-dot event-approved"></i>Aprovado</span>
+    <span><i class="cal-dot event-published"></i>Publicado</span>
+    <span><i class="cal-dot event-waiting"></i>Aguardando aprovação</span>
+    <span><i class="cal-dot event-adjust"></i>Ajuste</span>
+    <span><i class="cal-dot event-default"></i>Em produção</span>
+    @if (veTarefas)
+    {
+        <span class="ms-2"><i class="cal-dot cal-dot-tarefa"></i>Tarefa (cor do tipo)</span>
+        <span><i class="bi bi-exclamation-circle-fill text-danger me-1"></i>Atrasada</span>
+    }
+</div>
+
+<div class="cal-wrap" id="calendario">
+    <div class="cal-header-row">
+        @foreach (var dia in new[] { "Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb" })
         {
-            <table>
-                <thead>
-                    <tr><th>Título</th><th>Tipo</th><th>Cliente</th><th>Data</th><th>Status</th><th></th></tr>
-                </thead>
-                <tbody>
-                    @foreach (var c in Model.OrderBy(c => c.DataPrevista))
-                    {
-                        <tr>
-                            <td class="fw-600">@c.Titulo</td>
-                            <td><span class="badge-status badge-pauta">@c.Tipo</span></td>
-                            <td style="font-size:12px;">@c.Cliente?.NomeEmpresa</td>
-                            <td style="font-size:12px;">@c.DataPrevista.ToString("dd/MM")</td>
-                            <td>
-                                <span class="badge-status @BadgeClass(c.Status)">@c.Status.ToString()</span>
-                            </td>
-                            <td>
-                                <a asp-action="Details" asp-route-id="@c.Id" class="btn btn-sm btn-outline"><i class="bi bi-eye"></i></a>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
+            <div class="cal-header-cell">@dia</div>
         }
-        else
+    </div>
+    <div class="cal-grid">
+        @for (var d = inicioGrade; d <= fimGrade; d = d.AddDays(1))
         {
-            <div class="empty-state">
-                <i class="bi bi-calendar3"></i>
-                <h3>Nenhum conteúdo este mês</h3>
-                @if (User.IsInRole("Admin") || User.IsInRole("Equipe"))
-                {
-                    <a asp-action="Create" class="btn btn-primary mt-3">Criar pauta</a>
-                }
+            var outroMes = d.Month != mes;
+            var hoje = d.Date == hojeData;
+            var fimSemana = d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+            var conteudos = conteudosPorDia.GetValueOrDefault(d.Date, []);
+            var tarefasDia = tarefasPorDia.GetValueOrDefault(d.Date, []);
+            var totalDia = conteudos.Count + tarefasDia.Count;
+            var mostrados = 0;
+            <div class="cal-cell @(outroMes ? "other-month" : "") @(hoje ? "today" : "") @(fimSemana ? "weekend" : "")">
+                <div class="cal-cell-top">
+                    <span class="cal-day">@d.Day</span>
+                    @if (!outroMes && interno)
+                    {
+                        <a asp-action="Create" asp-route-data="@d.ToString("yyyy-MM-dd")" asp-route-clienteId="@clienteId" class="cal-add-btn" title="Nova pauta em @d.ToString("dd/MM")">
+                            <i class="bi bi-plus-lg"></i>
+                        </a>
+                    }
+                </div>
+                <div class="cal-eventos">
+                    @foreach (var ev in conteudos)
+                    {
+                        mostrados++;
+                        <a asp-action="Details" asp-route-id="@ev.Id" data-tipo="conteudo"
+                           class="cal-event @BadgeClass(ev.Status) @(mostrados > 3 ? "cal-extra" : "")"
+                           title="@ev.Titulo · @ev.Tipo · @StatusTexto(ev.Status)@(ev.Cliente != null ? " · " + ev.Cliente.NomeEmpresa : "")">
+                            <i class="bi bi-@IconeConteudo(ev.Tipo)"></i><span>@ev.Titulo</span>
+                        </a>
+                    }
+                    @foreach (var t in tarefasDia)
+                    {
+                        mostrados++;
+                        <a href="@LinkTarefa(t)" data-tipo="tarefa"
+                           class="cal-event cal-tarefa @(t.Status == StatusTarefa.Concluido ? "concluida" : "") @(Atrasada(t) ? "atrasada" : "") @(mostrados > 3 ? "cal-extra" : "")"
+                           style="--cor-tarefa:@t.CorTipo;"
+                           title="Tarefa: @t.Titulo · @StatusTarefaTexto(t.Status)@(t.Responsavel != null ? " · " + t.Responsavel.Nome : "")@(t.Cliente != null ? " · " + t.Cliente.NomeEmpresa : "")">
+                            <i class="bi bi-@(t.Status == StatusTarefa.Concluido ? "check-circle-fill" : Atrasada(t) ? "exclamation-circle-fill" : t.IconeTipo)"></i><span>@t.Titulo</span>
+                        </a>
+                    }
+                    @if (totalDia > 3)
+                    {
+                        <button type="button" class="cal-mais" data-mais="@(totalDia - 3)">+@(totalDia - 3) mais</button>
+                    }
+                </div>
             </div>
         }
     </div>
 </div>
+
+<div class="row g-3 mt-2">
+    <div class="@(veTarefas ? "col-xl-7" : "col-12")">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span class="card-title"><i class="bi bi-image me-1 text-primary"></i>Conteúdos do mês (@Model.Count())</span>
+            </div>
+            <div class="card-body p-0">
+                @if (Model.Any())
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0 align-middle">
+                            <thead>
+                                <tr><th>Data</th><th>Título</th><th>Tipo</th><th>Cliente</th><th>Status</th><th></th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var c in Model.OrderBy(c => c.DataPrevista))
+                                {
+                                    <tr>
+                                        <td class="text-nowrap text-sm fw-600">@c.DataPrevista.ToString("dd/MM") <span class="text-muted fw-400">@c.DataPrevista.ToString("ddd", pt)</span></td>
+                                        <td class="fw-600">@c.Titulo</td>
+                                        <td class="text-sm"><i class="bi bi-@IconeConteudo(c.Tipo) text-muted me-1"></i>@c.Tipo</td>
+                                        <td class="text-sm">@c.Cliente?.NomeEmpresa</td>
+                                        <td><span class="cal-status @BadgeClass(c.Status)">@StatusTexto(c.Status)</span></td>
+                                        <td class="text-end"><a asp-action="Details" asp-route-id="@c.Id" class="btn btn-sm btn-outline-secondary" title="Abrir"><i class="bi bi-eye"></i></a></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                else
+                {
+                    <div class="empty-state py-5">
+                        <i class="bi bi-calendar3"></i>
+                        <h3>Nenhum conteúdo neste mês</h3>
+                        @if (interno)
+                        {
+                            <a asp-action="Create" asp-route-clienteId="@clienteId" class="btn btn-primary mt-3">Criar pauta</a>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+    @if (veTarefas)
+    {
+        <div class="col-xl-5">
+            <div class="card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span class="card-title"><i class="bi bi-check2-square me-1 text-primary"></i>Tarefas com prazo no mês (@tarefas.Count)</span>
+                    <a asp-controller="Tarefas" asp-action="Index" class="text-sm">Ver quadro</a>
+                </div>
+                <div class="card-body p-0">
+                    @if (tarefas.Any())
+                    {
+                        <ul class="cal-lista-tarefas">
+                            @foreach (var t in tarefas)
+                            {
+                                <li class="@(t.Status == StatusTarefa.Concluido ? "concluida" : "")">
+                                    <span class="cal-lista-icone" style="background:@(t.CorTipo)1f;color:@t.CorTipo;"><i class="bi bi-@t.IconeTipo"></i></span>
+                                    <div class="flex-grow-1 min-w-0">
+                                        <a href="@LinkTarefa(t)" class="fw-600 text-reset text-decoration-none d-block text-truncate">@t.Titulo</a>
+                                        <div class="text-xs text-muted text-truncate">
+                                            @StatusTarefaTexto(t.Status)@(t.Responsavel != null ? " · " + t.Responsavel.Nome : "")@(t.Cliente != null ? " · " + t.Cliente.NomeEmpresa : "")
+                                        </div>
+                                    </div>
+                                    <span class="cal-lista-data @(Atrasada(t) ? "text-danger" : "")">@t.Prazo!.Value.ToString("dd/MM")</span>
+                                </li>
+                            }
+                        </ul>
+                    }
+                    else
+                    {
+                        <div class="empty-state py-5">
+                            <i class="bi bi-check2-square"></i>
+                            <h3>Nenhuma tarefa com prazo neste mês</h3>
+                            @if (interno)
+                            {
+                                <a asp-controller="Tarefas" asp-action="Create" class="btn btn-primary mt-3">Criar tarefa</a>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@section Scripts {
+<script>
+(function () {
+    const cal = document.getElementById('calendario');
+    // "+N mais": abre o dia inteiro
+    cal.querySelectorAll('.cal-mais').forEach(b => b.addEventListener('click', () => {
+        const cel = b.closest('.cal-cell');
+        const aberto = cel.classList.toggle('expandido');
+        b.textContent = aberto ? 'mostrar menos' : '+' + b.dataset.mais + ' mais';
+    }));
+    // Filtro Tudo / Conteúdos / Tarefas, lembrado no navegador
+    const botoes = document.querySelectorAll('[data-mostrar]');
+    function aplicar(modo) {
+        cal.dataset.mostrar = modo;
+        botoes.forEach(b => b.classList.toggle('active', b.dataset.mostrar === modo));
+        try { localStorage.setItem('calendario-mostrar', modo); } catch { }
+    }
+    botoes.forEach(b => b.addEventListener('click', () => aplicar(b.dataset.mostrar)));
+    let salvo = 'tudo';
+    try { salvo = localStorage.getItem('calendario-mostrar') || 'tudo'; } catch { }
+    if (botoes.length) aplicar(salvo);
+})();
+</script>
+}
