@@ -164,6 +164,10 @@ builder.Services.AddScoped<AcessoService>();
 builder.Services.AddScoped<AcessoAbas>();
 builder.Services.AddScoped<AgenciaOS.Services.Financeiro.AcessoFinanceiro>();
 builder.Services.AddScoped<AgenciaOS.Services.Financeiro.FinanceiroService>();
+builder.Services.AddScoped<AgenciaOS.Services.Financeiro.LiquidacaoService>();
+builder.Services.AddScoped<AgenciaOS.Services.Financeiro.CaixaService>();
+builder.Services.AddScoped<AgenciaOS.Services.Financeiro.RecorrenciaService>();
+builder.Services.AddHostedService<AgenciaOS.Services.Financeiro.RecorrenciasWorker>();
 
 builder.Services.AddScoped<NotificacaoService>();
 builder.Services.AddScoped<AgenciaOS.Services.Suporte.SuporteService>();

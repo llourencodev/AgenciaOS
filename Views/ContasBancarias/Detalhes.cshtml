@@ -1,64 +1,109 @@
-@model AgenciaOS.ViewModels.SaldoConta
+@model AgenciaOS.ViewModels.ExtratoConta
 @using AgenciaOS.Models
 @using AgenciaOS.Services.Financeiro
+@inject AcessoFinanceiro Acesso
 @{
-    var c = Model.Conta;
+    var c = Model.Saldo.Conta;
     ViewData["Title"] = c.Nome;
-    var movimentos = ViewData["Movimentos"] as List<AgenciaOS.Models.Financeiro> ?? [];
-    var pagina = (int)ViewData["Pagina"]!;
-    var totalPaginas = (int)ViewData["TotalPaginas"]!;
+    var perms = await Acesso.PermissoesAsync(User);
+    string Link(int p) => Url.Action("Detalhes", new { id = c.Id, de = Model.De.ToString("yyyy-MM-dd"), ate = Model.Ate.ToString("yyyy-MM-dd"), pagina = p })!;
+    string Origem(MovimentacaoBancaria m) => m.Origem switch
+    {
+        OrigemMovimentacao.Liquidacao => m.Tipo == TipoFinanceiro.Entrada ? "Recebimento" : "Pagamento",
+        OrigemMovimentacao.EstornoLiquidacao => "Estorno",
+        OrigemMovimentacao.Transferencia => "Transferência",
+        _ => "Estorno de transferência"
+    };
 }
 <div class="page-header">
     <div>
         <h1><i class="bi bi-bank me-2 text-primary"></i>@c.Nome</h1>
-        <p>@TextosFinanceiro.TipoConta(c.Tipo) · @(c.Instituicao ?? "") @(c.AgenciaNumero != null ? $"· ag. {c.AgenciaNumero}" : "") @(c.NumeroConta != null ? $"· conta {c.NumeroConta}" : "")</p>
+        <p>@TextosFinanceiro.TipoConta(c.Tipo) @(c.Instituicao != null ? "· " + c.Instituicao : "") @(c.AgenciaNumero != null ? $"· ag. {c.AgenciaNumero}" : "") @(c.NumeroConta != null ? $"· conta {c.NumeroConta}" : "")</p>
     </div>
-    <a asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
+    <div class="d-flex gap-2 flex-wrap">
+        <a asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
+        @if (c.Ativa && perms.Contains(PermissoesFinanceiras.Baixar))
+        {
+            <a asp-controller="Transferencias" asp-action="Nova" asp-route-origem="@c.Id" class="btn btn-outline-primary"><i class="bi bi-arrow-left-right me-1"></i> Transferir</a>
+        }
+        <a asp-controller="FluxoCaixa" asp-action="Index" asp-route-ContaBancariaId="@c.Id" class="btn btn-outline-primary"><i class="bi bi-graph-up me-1"></i> Fluxo de caixa</a>
+    </div>
 </div>
 
 <div class="row g-3 mb-4">
     <div class="col-6 col-md-3"><div class="card text-center py-3"><div class="fw-800 fs-5">@Dinheiro.Formatar(c.SaldoInicial)</div><div class="text-muted small">Saldo inicial (@c.DataSaldoInicial.ToString("dd/MM/yyyy"))</div></div></div>
-    <div class="col-6 col-md-3"><div class="card text-center py-3"><div class="fw-800 fs-5 text-success">@Dinheiro.Formatar(Model.Entradas)</div><div class="text-muted small">Entradas</div></div></div>
-    <div class="col-6 col-md-3"><div class="card text-center py-3"><div class="fw-800 fs-5 text-danger">@Dinheiro.Formatar(Model.Saidas)</div><div class="text-muted small">Saídas</div></div></div>
-    <div class="col-6 col-md-3"><div class="card text-center py-3"><div class="fw-800 fs-5 @(Model.SaldoAtual < 0 ? "text-danger" : "")" style="color:var(--primary);">@Dinheiro.Formatar(Model.SaldoAtual)</div><div class="text-muted small">Saldo atual</div></div></div>
+    <div class="col-6 col-md-3"><div class="card text-center py-3"><div class="fw-800 fs-5 text-success">@Dinheiro.Formatar(Model.Saldo.Entradas)</div><div class="text-muted small">Entradas (desde o início)</div></div></div>
+    <div class="col-6 col-md-3"><div class="card text-center py-3"><div class="fw-800 fs-5 text-danger">@Dinheiro.Formatar(Model.Saldo.Saidas)</div><div class="text-muted small">Saídas (desde o início)</div></div></div>
+    <div class="col-6 col-md-3"><div class="card text-center py-3"><div class="fw-800 fs-5 @(Model.Saldo.SaldoAtual < 0 ? "text-danger" : "")" style="@(Model.Saldo.SaldoAtual < 0 ? "" : "color:var(--primary);")">@Dinheiro.Formatar(Model.Saldo.SaldoAtual)</div><div class="text-muted small">Saldo atual</div></div></div>
 </div>
 
+<form method="get" asp-action="Detalhes" asp-route-id="@c.Id" class="filter-bar">
+    <div>
+        <label class="form-label text-xs mb-1">De</label>
+        <input type="date" name="de" value="@Model.De.ToString("yyyy-MM-dd")" class="form-control form-control-sm" />
+    </div>
+    <div>
+        <label class="form-label text-xs mb-1">Até</label>
+        <input type="date" name="ate" value="@Model.Ate.ToString("yyyy-MM-dd")" class="form-control form-control-sm" />
+    </div>
+    <button class="btn btn-primary btn-sm px-3 align-self-end"><i class="bi bi-funnel me-1"></i>Filtrar</button>
+</form>
+
 <div class="card">
-    <div class="card-header"><span class="card-title">Movimentações (pagamentos e recebimentos registrados nesta conta)</span></div>
-    @if (movimentos.Any())
+    <div class="card-header d-flex justify-content-between flex-wrap gap-2">
+        <span class="card-title">Extrato de @Model.De.ToString("dd/MM/yyyy") a @Model.Ate.ToString("dd/MM/yyyy")</span>
+        <span class="text-sm text-muted">
+            Saldo anterior <strong>@Dinheiro.Formatar(Model.SaldoAnterior)</strong>
+            · entradas <strong class="text-success">@Dinheiro.Formatar(Model.Entradas)</strong>
+            · saídas <strong class="text-danger">@Dinheiro.Formatar(Model.Saidas)</strong>
+            · saldo final <strong>@Dinheiro.Formatar(Model.SaldoFinal)</strong>
+        </span>
+    </div>
+    @if (Model.Linhas.Any())
     {
         <div class="table-responsive">
-            <table class="table table-hover mb-0">
-                <thead><tr><th>Data</th><th>Descrição</th><th>Cliente / fornecedor</th><th>Categoria</th><th class="text-end">Valor</th></tr></thead>
+            <table class="table table-hover mb-0 align-middle">
+                <thead><tr><th>Data</th><th>Tipo</th><th>Descrição</th><th class="text-end">Valor</th><th class="text-end">Saldo</th></tr></thead>
                 <tbody>
-                    @foreach (var m in movimentos)
+                    @foreach (var l in Model.Linhas)
                     {
+                        var m = l.Movimentacao;
                         var entrada = m.Tipo == TipoFinanceiro.Entrada;
-                        <tr>
-                            <td class="text-sm">@m.DataPagamento?.ToString("dd/MM/yyyy")</td>
-                            <td><a asp-controller="Financeiro" asp-action="Detalhes" asp-route-id="@m.Id" class="text-reset fw-600">@m.Descricao</a></td>
-                            <td class="text-sm">@(entrada ? m.Cliente?.NomeEmpresa : m.Fornecedor?.Nome ?? m.Cliente?.NomeEmpresa)</td>
-                            <td class="text-sm">@m.CategoriaFinanceira?.Nome</td>
-                            <td class="text-end fw-700 text-@(entrada ? "success" : "danger")">@(entrada ? "+" : "−") @Dinheiro.Formatar(m.ValorTotal)</td>
+                        var estorno = m.Origem is OrigemMovimentacao.EstornoLiquidacao or OrigemMovimentacao.EstornoTransferencia;
+                        <tr class="@(estorno ? "text-muted" : "")">
+                            <td class="text-sm text-nowrap">@m.Data.ToString("dd/MM/yyyy")</td>
+                            <td class="text-sm"><span class="badge @(estorno ? "bg-secondary" : m.Origem == OrigemMovimentacao.Transferencia ? "bg-info text-dark" : entrada ? "bg-success" : "bg-danger")">@Origem(m)</span></td>
+                            <td class="text-sm">
+                                @if (m.Liquidacao?.Financeiro is { } t)
+                                {
+                                    <a asp-controller="Financeiro" asp-action="Detalhes" asp-route-id="@t.Id" class="text-reset fw-600">@m.Descricao</a>
+                                }
+                                else if (m.TransferenciaId != null)
+                                {
+                                    <a asp-controller="Transferencias" asp-action="Index" class="text-reset fw-600">@m.Descricao</a>
+                                }
+                                else { @m.Descricao }
+                            </td>
+                            <td class="text-end fw-700 text-nowrap text-@(entrada ? "success" : "danger")">@(entrada ? "+" : "−") @Dinheiro.Formatar(m.Valor)</td>
+                            <td class="text-end text-nowrap @(l.SaldoApos < 0 ? "text-danger" : "")">@Dinheiro.Formatar(l.SaldoApos)</td>
                         </tr>
                     }
                 </tbody>
             </table>
         </div>
-        @if (totalPaginas > 1)
+        @if (Model.TotalPaginas > 1)
         {
-            <div class="card-footer d-flex justify-content-end">
+            <div class="card-footer d-flex justify-content-between align-items-center">
+                <span class="text-sm text-muted">Página @Model.Pagina de @Model.TotalPaginas · @Model.Total movimentações</span>
                 <ul class="pagination pagination-sm mb-0">
-                    @for (var p = 1; p <= totalPaginas; p++)
-                    {
-                        <li class="page-item @(p == pagina ? "active" : "")"><a class="page-link" asp-action="Detalhes" asp-route-id="@c.Id" asp-route-pagina="@p">@p</a></li>
-                    }
+                    <li class="page-item @(Model.Pagina <= 1 ? "disabled" : "")"><a class="page-link" href="@Link(Model.Pagina - 1)">Anterior</a></li>
+                    <li class="page-item @(Model.Pagina >= Model.TotalPaginas ? "disabled" : "")"><a class="page-link" href="@Link(Model.Pagina + 1)">Próxima</a></li>
                 </ul>
             </div>
         }
     }
     else
     {
-        <div class="p-4 text-sm text-muted">Nenhuma movimentação nesta conta.</div>
+        <div class="p-4 text-sm text-muted">Nenhuma movimentação neste período.</div>
     }
 </div>

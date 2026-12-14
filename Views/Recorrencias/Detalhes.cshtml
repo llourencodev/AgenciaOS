@@ -1,0 +1,122 @@
+@model AgenciaOS.Models.RecorrenciaFinanceira
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@inject AcessoFinanceiro Acesso
+@{
+    var receita = Model.Tipo == TipoFinanceiro.Entrada;
+    ViewData["Title"] = (receita ? "Receita recorrente" : "Despesa recorrente") + " · " + Model.Descricao;
+    var perms = await Acesso.PermissoesAsync(User);
+    var titulos = ViewData["Titulos"] as List<AgenciaOS.Models.Financeiro> ?? [];
+    var proximas = ViewData["Proximas"] as List<RecorrenciaService.Projecao> ?? [];
+    var cor = receita ? "success" : "danger";
+}
+<div class="page-header">
+    <div>
+        <h1>@Model.Descricao</h1>
+        <p>@(receita ? "Receita" : "Despesa") recorrente · @Model.Frequencia · <span class="badge @(Model.Ativa ? "bg-success" : "bg-secondary")">@(Model.Ativa ? "Ativa" : "Encerrada")</span></p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
+        @if (perms.Contains(PermissoesFinanceiras.Editar))
+        {
+            <a asp-action="Form" asp-route-id="@Model.Id" class="btn btn-outline-primary"><i class="bi bi-pencil me-1"></i> Editar</a>
+        }
+        @if (Model.Ativa && perms.Contains(PermissoesFinanceiras.CancelarEstornar))
+        {
+            <button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#encerrarModal"><i class="bi bi-stop-circle me-1"></i> Encerrar</button>
+        }
+        @if (!Model.Ativa && perms.Contains(PermissoesFinanceiras.Lancar))
+        {
+            <form method="post" asp-action="Reativar" asp-route-id="@Model.Id">
+                @Html.AntiForgeryToken()
+                <button class="btn btn-outline-success"><i class="bi bi-play-circle me-1"></i> Reativar</button>
+            </form>
+        }
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-8">
+        <div class="card mb-4">
+            <div class="card-header"><span class="card-title">Lançamentos gerados</span><span class="text-xs text-muted">os mais recentes primeiro</span></div>
+            @if (titulos.Any())
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0 align-middle">
+                        <thead><tr><th>Competência</th><th>Vencimento</th><th>Descrição</th><th class="text-end">Valor</th><th>Situação</th></tr></thead>
+                        <tbody>
+                            @foreach (var t in titulos)
+                            {
+                                <tr>
+                                    <td class="text-sm">@t.DataCompetencia.ToString("MM/yyyy")</td>
+                                    <td class="text-sm">@t.DataVencimento.ToString("dd/MM/yyyy")</td>
+                                    <td><a asp-controller="Financeiro" asp-action="Detalhes" asp-route-id="@t.Id" class="text-reset fw-600">@t.Descricao</a></td>
+                                    <td class="text-end fw-700 text-@cor">@Dinheiro.Formatar(t.ValorTotal)</td>
+                                    <td><span class="badge @TextosFinanceiro.ClasseStatus(t.Status)">@TextosFinanceiro.Status(t.Status, t.Tipo)</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            else
+            {
+                <div class="p-4 text-sm text-muted">Nenhum lançamento gerado ainda. A primeira competência é @Model.InicioCompetencia.ToString("MM/yyyy"); os lançamentos aparecem @RecorrenciaService.HorizonteMeses meses antes.</div>
+            }
+        </div>
+        @if (proximas.Any())
+        {
+            <div class="card">
+                <div class="card-header"><span class="card-title">Próximas ocorrências (ainda não geradas)</span></div>
+                <div class="card-body p-0">
+                    @foreach (var p in proximas)
+                    {
+                        <div class="d-flex justify-content-between px-4 py-2 border-bottom text-sm">
+                            <span>@p.Descricao · vence @p.Vencimento.ToString("dd/MM/yyyy")</span>
+                            <span class="fw-600 text-@cor">@Dinheiro.Formatar(p.Valor)</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+    <div class="col-lg-4">
+        <div class="card" style="border-top:3px solid var(--@cor);">
+            <div class="card-body text-sm">
+                <div class="mb-3"><div class="text-muted text-xs">Valor</div><div class="fw-800 fs-5 text-@cor">@Dinheiro.Formatar(Model.Valor)</div></div>
+                <div class="mb-3"><div class="text-muted text-xs">Vigência (competências)</div><div class="fw-600">@Model.InicioCompetencia.ToString("MM/yyyy") a @(Model.FimCompetencia?.ToString("MM/yyyy") ?? "sem término")</div></div>
+                <div class="mb-3"><div class="text-muted text-xs">Vencimento</div><div class="fw-600">Dia @Model.DiaVencimento @(Model.MesesAposCompetencia == 0 ? "do mês da competência" : Model.MesesAposCompetencia == 1 ? "do mês seguinte à competência" : $"de {Model.MesesAposCompetencia} meses após a competência")</div></div>
+                <div class="mb-3"><div class="text-muted text-xs">Categoria</div><div>@(Model.CategoriaFinanceira?.NomeCompleto ?? "—")</div></div>
+                <div class="mb-3"><div class="text-muted text-xs">Centro de custo</div><div>@(Model.CentroCusto?.Nome ?? "—")</div></div>
+                <div class="mb-3"><div class="text-muted text-xs">Cliente</div><div>@(Model.Cliente?.NomeEmpresa ?? "—")</div></div>
+                @if (!receita) { <div class="mb-3"><div class="text-muted text-xs">Fornecedor</div><div>@(Model.Fornecedor?.Nome ?? "—")</div></div> }
+                <div class="mb-3"><div class="text-muted text-xs">Contrato</div><div>@(Model.Contrato?.Titulo ?? "—")</div></div>
+                <div class="mb-3"><div class="text-muted text-xs">Conta prevista</div><div>@(Model.ContaBancaria?.Nome ?? "A definir")</div></div>
+                <div><div class="text-muted text-xs">Forma</div><div>@(Model.FormaPagamento is { } fp ? TextosFinanceiro.Forma(fp) : "Não informada")</div></div>
+                @if (!Model.Ativa && Model.EncerradaEm is { } enc) { <div class="mt-3 text-xs text-muted">Encerrada em @enc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</div> }
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="encerrarModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="post" asp-action="Encerrar" asp-route-id="@Model.Id">
+                @Html.AntiForgeryToken()
+                <div class="modal-header"><h5 class="modal-title">Encerrar recorrência</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                <div class="modal-body">
+                    <p class="text-sm">A recorrência para de gerar lançamentos. Os já gerados continuam como estão.</p>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="cancelarFuturos" value="true" id="cancelarFuturos" />
+                        <label class="form-check-label text-sm" for="cancelarFuturos">Cancelar também os lançamentos de competências futuras ainda sem pagamento</label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Voltar</button>
+                    <button class="btn btn-danger">Encerrar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

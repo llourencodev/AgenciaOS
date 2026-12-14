@@ -63,9 +63,9 @@ public class DashboardController(ApplicationDbContext db, UserManager<Usuario> u
         // Recebido/pago no mês: pela data em que o dinheiro entrou/saiu (cancelados não contam)
         var inicio = AgenciaOS.Services.Financeiro.DataFinanceira.InicioMes(AgenciaOS.Services.Financeiro.DataFinanceira.Hoje.Year, AgenciaOS.Services.Financeiro.DataFinanceira.Hoje.Month);
         var fim = inicio.AddMonths(1);
-        var realizados = db.Financeiros.Where(f => f.Pago && !f.Cancelado && f.DataPagamento >= inicio && f.DataPagamento < fim);
-        vm.ReceitaMes = await realizados.Where(f => f.Tipo == TipoFinanceiro.Entrada).SumAsync(f => (decimal?)(f.Valor - f.Desconto + f.Juros)) ?? 0;
-        vm.DespesaMes = await realizados.Where(f => f.Tipo == TipoFinanceiro.Saida).SumAsync(f => (decimal?)(f.Valor - f.Desconto + f.Juros)) ?? 0;
+        // Realizado no mês: pagamentos/recebimentos (inclusive parciais) pela data em que o dinheiro entrou/saiu
+        vm.ReceitaMes = await AgenciaOS.Services.Financeiro.LiquidacaoService.RealizadoNoPeriodo(db, inicio, fim, TipoFinanceiro.Entrada).SumAsync();
+        vm.DespesaMes = await AgenciaOS.Services.Financeiro.LiquidacaoService.RealizadoNoPeriodo(db, inicio, fim, TipoFinanceiro.Saida).SumAsync();
 
         return View(vm);
     }

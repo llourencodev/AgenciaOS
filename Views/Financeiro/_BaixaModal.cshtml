@@ -4,23 +4,25 @@
     var receber = (bool)ViewData["Receber"]!;
     var contas = ViewData["Contas"] as List<ContaBancaria> ?? [];
     var returnUrl = ViewData["ReturnUrl"] as string;
+    var verbo = receber ? "recebimento" : "pagamento";
 }
-<!-- Baixa total do título. Pagamento parcial e baixa em lote chegam na Etapa 3. -->
+<!-- Pagamento/recebimento total ou parcial de um título (o botão que abre informa id, descrição e saldo em aberto) -->
 <div class="modal fade" id="baixaModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <form method="post" asp-controller="Financeiro" asp-action="Baixar" id="baixaForm">
                 @Html.AntiForgeryToken()
                 <input type="hidden" name="id" id="baixaId" />
+                <input type="hidden" name="chave" id="baixaChave" />
                 <input type="hidden" name="returnUrl" value="@returnUrl" />
                 <div class="modal-header">
-                    <h5 class="modal-title"><i class="bi bi-check2-circle me-2 text-@(receber ? "success" : "danger")"></i>Registrar @(receber ? "recebimento" : "pagamento")</h5>
+                    <h5 class="modal-title"><i class="bi bi-check2-circle me-2 text-@(receber ? "success" : "danger")"></i>Registrar @verbo</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
                     <div class="mb-3 p-3 rounded" style="background:#f8f9fa;">
                         <div class="fw-600" id="baixaDescricao"></div>
-                        <div class="text-sm text-muted">Valor: <span class="fw-700" id="baixaValor"></span></div>
+                        <div class="text-sm text-muted">Saldo em aberto: <span class="fw-700" id="baixaValor"></span></div>
                     </div>
                     @if (contas.Count == 0)
                     {
@@ -33,8 +35,12 @@
                     {
                         <div class="row g-3">
                             <div class="col-6">
-                                <label class="form-label">Data do @(receber ? "recebimento" : "pagamento") *</label>
-                                <input type="date" name="data" class="form-control" value="@DataFinanceira.Hoje.ToString("yyyy-MM-dd")" required />
+                                <label class="form-label">Data do @verbo *</label>
+                                <input type="date" name="data" class="form-control" value="@DataFinanceira.Hoje.ToString("yyyy-MM-dd")" max="@DataFinanceira.Hoje.ToString("yyyy-MM-dd")" required />
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label">Valor @(receber ? "recebido" : "pago") (R$) *</label>
+                                <input type="text" name="valor" id="baixaValorPago" class="form-control" inputmode="decimal" required />
                             </div>
                             <div class="col-6">
                                 <label class="form-label">Conta bancária *</label>
@@ -43,15 +49,33 @@
                                     @foreach (var c in contas) { <option value="@c.Id">@c.Nome</option> }
                                 </select>
                             </div>
-                            <div class="col-12">
+                            <div class="col-6">
                                 <label class="form-label">Forma</label>
                                 <select name="forma" id="baixaForma" class="form-select">
                                     <option value="">Não informada</option>
                                     @foreach (var fp in Enum.GetValues<MeioPagamento>()) { <option value="@fp">@TextosFinanceiro.Forma(fp)</option> }
                                 </select>
                             </div>
+                            <div class="col-12">
+                                <a class="text-sm" data-bs-toggle="collapse" href="#baixaAjustes" role="button"><i class="bi bi-sliders me-1"></i>Juros, multa, desconto e observação</a>
+                                <div class="collapse" id="baixaAjustes">
+                                    <div class="row g-2 mt-1">
+                                        <div class="col-6">
+                                            <label class="form-label text-sm">Juros / multa (R$)</label>
+                                            <input type="text" name="juros" id="baixaJuros" class="form-control form-control-sm" inputmode="decimal" placeholder="0,00" />
+                                        </div>
+                                        <div class="col-6">
+                                            <label class="form-label text-sm">Desconto (R$)</label>
+                                            <input type="text" name="desconto" id="baixaDesconto" class="form-control form-control-sm" inputmode="decimal" placeholder="0,00" />
+                                        </div>
+                                        <div class="col-12">
+                                            <input type="text" name="observacao" class="form-control form-control-sm" maxlength="500" placeholder="Observação (opcional)" />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
-                        <div class="text-xs text-muted mt-3">O valor total do título é liquidado nesta data. Para corrigir depois, use "Estornar baixa" nos detalhes do lançamento.</div>
+                        <div class="text-xs text-muted mt-3" id="baixaResumo"></div>
                     }
                 </div>
                 <div class="modal-footer">
@@ -66,15 +90,42 @@
     </div>
 </div>
 <script>
-document.getElementById('baixaModal')?.addEventListener('show.bs.modal', ev => {
-    const b = ev.relatedTarget; if (!b) return;
-    document.getElementById('baixaId').value = b.dataset.id;
-    document.getElementById('baixaDescricao').textContent = b.dataset.descricao;
-    document.getElementById('baixaValor').textContent = b.dataset.valor;
-    const conta = document.getElementById('baixaConta'); if (conta && b.dataset.conta) conta.value = b.dataset.conta;
-    const forma = document.getElementById('baixaForma'); if (forma) forma.value = b.dataset.forma || '';
-});
-document.getElementById('baixaForm')?.addEventListener('submit', ev => {
-    const btn = ev.target.querySelector('button[type=submit]'); if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Registrando...'; }
-});
+(() => {
+    const ler = v => {
+        v = (v || '').replace(/[R$\s]/g, '');
+        if (v.includes(',')) v = v.replace(/\./g, '').replace(',', '.');
+        else if ((v.match(/\./g) || []).length > 1 || /\.\d{3}$/.test(v)) v = v.replace(/\./g, '');
+        const n = parseFloat(v); return isNaN(n) ? 0 : n;
+    };
+    const fmt = n => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    const novaChave = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random()).replace(/-/g, '');
+    let saldo = 0;
+    const pago = document.getElementById('baixaValorPago'), juros = document.getElementById('baixaJuros'), desc = document.getElementById('baixaDesconto');
+    const resumo = document.getElementById('baixaResumo');
+    function atualizar() {
+        if (!resumo) return;
+        const abate = Math.round((ler(pago.value) - ler(juros.value) + ler(desc.value)) * 100) / 100;
+        const falta = Math.round((saldo - abate) * 100) / 100;
+        resumo.textContent = abate <= 0 ? '' : falta > 0
+            ? `Pagamento parcial: abate ${fmt(abate)} e ficam ${fmt(falta)} em aberto.`
+            : falta === 0 ? 'Quita o saldo em aberto.' : `O valor abate ${fmt(abate)}, mais que o saldo. Lance a diferença como juros.`;
+    }
+    [pago, juros, desc].forEach(i => i?.addEventListener('input', atualizar));
+    document.getElementById('baixaModal')?.addEventListener('show.bs.modal', ev => {
+        const b = ev.relatedTarget; if (!b) return;
+        document.getElementById('baixaId').value = b.dataset.id;
+        document.getElementById('baixaChave').value = novaChave();
+        document.getElementById('baixaDescricao').textContent = b.dataset.descricao;
+        document.getElementById('baixaValor').textContent = b.dataset.valor;
+        saldo = ler(b.dataset.saldo);
+        if (pago) pago.value = b.dataset.saldo || '';
+        if (juros) juros.value = ''; if (desc) desc.value = '';
+        const conta = document.getElementById('baixaConta'); if (conta) conta.value = b.dataset.conta || '';
+        const forma = document.getElementById('baixaForma'); if (forma) forma.value = b.dataset.forma || '';
+        atualizar();
+    });
+    document.getElementById('baixaForm')?.addEventListener('submit', ev => {
+        const btn = ev.target.querySelector('button[type=submit]'); if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Registrando...'; }
+    });
+})();
 </script>

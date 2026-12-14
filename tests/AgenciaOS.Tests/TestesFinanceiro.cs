@@ -71,9 +71,10 @@ public class TestesFinanceiroUnitarios
 [Trait("Categoria", "Integracao")]
 public class TestesFinanceiro(AppMultiTenant app)
 {
-    private static readonly DateTime Dez = new(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc);
-    private static readonly DateTime Jan = new(2027, 1, 10, 0, 0, 0, DateTimeKind.Utc);
-    private static readonly DateTime Fev = new(2027, 2, 5, 0, 0, 0, DateTimeKind.Utc);
+    // Datas no passado: a realização (pagamento/recebimento) não pode ser futura
+    private static readonly DateTime Dez = new(2025, 12, 10, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime Jan = new(2026, 1, 10, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime Fev = new(2026, 2, 5, 0, 0, 0, DateTimeKind.Utc);
 
     private static bool Negado(HttpResponseMessage r) =>
         r.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden
@@ -169,7 +170,7 @@ public class TestesFinanceiro(AppMultiTenant app)
         // Saldo da conta = inicial + recebido
         using var escopo = app.Services.CreateScope();
         escopo.ServiceProvider.GetRequiredService<TenantContext>().UsarAgencia(app.AgenciaAlpha);
-        var saldos = await escopo.ServiceProvider.GetRequiredService<FinanceiroService>().SaldosAsync();
+        var saldos = await escopo.ServiceProvider.GetRequiredService<CaixaService>().SaldosAsync();
         Assert.Equal(6000m, saldos.Single(s => s.Conta.Id == conta).SaldoAtual);
     }
 
@@ -204,7 +205,7 @@ public class TestesFinanceiro(AppMultiTenant app)
 
         using var escopo = app.Services.CreateScope();
         escopo.ServiceProvider.GetRequiredService<TenantContext>().UsarAgencia(app.AgenciaAlpha);
-        var saldos = await escopo.ServiceProvider.GetRequiredService<FinanceiroService>().SaldosAsync();
+        var saldos = await escopo.ServiceProvider.GetRequiredService<CaixaService>().SaldosAsync();
         Assert.Equal(8950m, saldos.Single(s => s.Conta.Id == conta).SaldoAtual); // 10000 − 1050
     }
 
@@ -244,7 +245,7 @@ public class TestesFinanceiro(AppMultiTenant app)
         Assert.Equal(1, baixas);
         using var escopo = app.Services.CreateScope();
         escopo.ServiceProvider.GetRequiredService<TenantContext>().UsarAgencia(app.AgenciaAlpha);
-        var saldos = await escopo.ServiceProvider.GetRequiredService<FinanceiroService>().SaldosAsync();
+        var saldos = await escopo.ServiceProvider.GetRequiredService<CaixaService>().SaldosAsync();
         Assert.Equal(700m, saldos.Single(s => s.Conta.Id == conta).SaldoAtual);
     }
 
@@ -267,10 +268,10 @@ public class TestesFinanceiro(AppMultiTenant app)
         var t2 = await db2.Financeiros.SingleAsync(f => f.Id == id);
         Assert.False(t1.Pago || t2.Pago);
 
-        var s1 = e1.ServiceProvider.GetRequiredService<FinanceiroService>();
-        var s2 = e2.ServiceProvider.GetRequiredService<FinanceiroService>();
-        var r1 = await s1.BaixarAsync(id, Fev, conta, null, null);
-        var r2 = await s2.BaixarAsync(id, Fev, conta, null, null); // t2 já estava carregado como não pago
+        var s1 = e1.ServiceProvider.GetRequiredService<LiquidacaoService>();
+        var s2 = e2.ServiceProvider.GetRequiredService<LiquidacaoService>();
+        var r1 = await s1.LiquidarAsync(new LiquidacaoService.Pedido(id, Fev, conta), null);
+        var r2 = await s2.LiquidarAsync(new LiquidacaoService.Pedido(id, Fev, conta), null); // t2 já estava carregado como não pago
 
         Assert.True(r1.Ok);
         Assert.False(r2.Ok);
@@ -405,6 +406,12 @@ public class TestesFinanceiro(AppMultiTenant app)
         Assert.True(Negado(await leitor.PostFormAsync($"/Financeiro/Cancelar/{id}", "/Financeiro/ContasReceber", new() { ["motivo"] = "x" })));
         Assert.True(Negado(await leitor.PostFormAsync($"/Financeiro/Excluir/{id}", "/Financeiro/ContasReceber", new())));
         Assert.True(Negado(await leitor.PostFormAsync("/CategoriasFinanceiras/SalvarCentro", "/Financeiro/ContasReceber", new() { ["id"] = "0", ["nome"] = "Hack" })));
+        Assert.True(Negado(await leitor.PostFormAsync("/Financeiro/BaixarLote", "/Financeiro/ContasReceber", new() { ["ids"] = id.ToString(), ["contaBancariaId"] = conta.ToString(), ["data"] = D(Fev) })));
+        Assert.True(Negado(await leitor.PostFormAsync("/Transferencias/Salvar", "/Financeiro/ContasReceber", new() { ["contaOrigemId"] = conta.ToString(), ["contaDestinoId"] = conta.ToString(), ["valor"] = "1,00", ["data"] = D(Fev) })));
+        Assert.True(Negado(await leitor.PostFormAsync("/Recorrencias/Salvar", "/Financeiro/ContasReceber", new() { ["Tipo"] = "Entrada", ["Descricao"] = "Hack", ["Valor"] = "1,00" })));
+        Assert.True(Negado(await leitor.GetAsync("/Transferencias/Nova")));
+        Assert.True(Negado(await leitor.GetAsync("/Recorrencias/Form")));
+        Assert.Equal(HttpStatusCode.OK, (await leitor.GetAsync("/FluxoCaixa")).StatusCode);
         Assert.Equal(antes, await NoBanco(db => db.Financeiros.CountAsync()));
         var t = await NoBanco(db => db.Financeiros.SingleAsync(f => f.Id == id));
         Assert.False(t.Pago || t.Cancelado);
@@ -416,7 +423,8 @@ public class TestesFinanceiro(AppMultiTenant app)
 
         // Cliente (portal) nunca entra no financeiro
         var cliente = await app.LoginAsync("clientea@alpha.test");
-        foreach (var url in new[] { "/Financeiro", $"/Financeiro/Detalhes/{id}", "/Fornecedores", "/ContasBancarias", "/CategoriasFinanceiras" })
+        foreach (var url in new[] { "/Financeiro", $"/Financeiro/Detalhes/{id}", "/Fornecedores", "/ContasBancarias", "/CategoriasFinanceiras",
+                     "/FluxoCaixa", "/Recorrencias", "/Transferencias" })
             Assert.True(Negado(await cliente.GetAsync(url)), url);
     }
 
@@ -522,7 +530,11 @@ public class TestesFinanceiro(AppMultiTenant app)
                      "/Financeiro", "/Financeiro/ContasReceber", "/Financeiro/ContasPagar", "/Financeiro/Relatorio",
                      "/Financeiro/Novo?tipo=Entrada", "/Financeiro/Novo?tipo=Saida", "/Fornecedores", "/Fornecedores/Form",
                      "/ContasBancarias", "/ContasBancarias/Form", "/CategoriasFinanceiras", "/CategoriasFinanceiras?aba=centros",
-                     "/Financeiro/ContasReceber?mes=1&ano=2027&vencidas=true", "/Financeiro/ContasPagar?Ordem=valor_desc&Pagina=3", "/Dashboard"
+                     "/Financeiro/ContasReceber?mes=1&ano=2027&vencidas=true", "/Financeiro/ContasPagar?Ordem=valor_desc&Pagina=3", "/Dashboard",
+                     "/Financeiro/ContasReceber?Status=parcial", "/Financeiro/ContasReceber?Base=pagamento",
+                     "/FluxoCaixa", "/FluxoCaixa?Agrupamento=dia", "/FluxoCaixa?Agrupamento=semana", "/FluxoCaixa/Detalhe?de=2026-01-01&ate=2026-01-31",
+                     "/Recorrencias", "/Recorrencias?situacao=todas", "/Recorrencias/Form?tipo=Entrada", "/Recorrencias/Form?tipo=Saida",
+                     "/Transferencias", "/Transferencias/Nova"
                  })
         {
             var r = await admin.GetAsync(url);

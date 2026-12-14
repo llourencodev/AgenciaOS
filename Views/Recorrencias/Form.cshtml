@@ -1,0 +1,172 @@
+@model AgenciaOS.ViewModels.RecorrenciaForm
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@{
+    var receita = Model.Tipo == TipoFinanceiro.Entrada;
+    var novo = Model.Id == 0;
+    ViewData["Title"] = (novo ? "Nova " : "Editar ") + (receita ? "receita recorrente" : "despesa recorrente");
+    var cor = receita ? "success" : "danger";
+    var temTitulos = ViewData["TemTitulos"] as bool? == true;
+    var categorias = (ViewData["Categorias"] as List<CategoriaFinanceira> ?? []).OrderBy(c => c.NomeCompleto).ToList();
+    var centros = ViewData["Centros"] as List<CentroCusto> ?? [];
+    var fornecedores = ViewData["Fornecedores"] as List<Fornecedor> ?? [];
+    var clientes = ViewData["Clientes"] as List<Cliente> ?? [];
+    var contratos = ViewData["Contratos"] as List<Contrato> ?? [];
+    var contas = ViewData["Contas"] as List<ContaBancaria> ?? [];
+    var usuarios = ViewData["Usuarios"] as List<Usuario> ?? [];
+    string M(DateTime? d) => d?.ToString("yyyy-MM") ?? "";
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-arrow-repeat me-2 text-@cor"></i>@ViewData["Title"]</h1>
+        <p>Um lançamento por competência, gerado automaticamente @RecorrenciaService.HorizonteMeses meses antes. Campos com * são obrigatórios.</p>
+    </div>
+    <a asp-action="@(novo ? "Index" : "Detalhes")" asp-route-id="@(novo ? null : Model.Id)" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
+</div>
+
+@if (ViewData["Erro"] is string erro)
+{
+    <div class="alert alert-danger"><i class="bi bi-exclamation-triangle-fill me-2"></i>@erro</div>
+}
+@if (!novo)
+{
+    <div class="alert alert-info text-sm"><i class="bi bi-info-circle me-1"></i>As mudanças valem para os próximos lançamentos gerados. Os já gerados podem ser editados um a um.</div>
+}
+
+<form method="post" asp-action="Salvar" id="formRecorrencia">
+    @Html.AntiForgeryToken()
+    <input type="hidden" asp-for="Id" />
+    <input type="hidden" asp-for="Tipo" />
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="card mb-4">
+                <div class="card-header"><span class="card-title">Dados</span></div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-8">
+                            <label class="form-label">Descrição *</label>
+                            <input asp-for="Descricao" class="form-control" maxlength="280" required placeholder="@(receita ? "Ex.: Mensalidade gestão de tráfego" : "Ex.: Assinatura da ferramenta de design")" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Valor (R$) *</label>
+                            <input asp-for="Valor" class="form-control" inputmode="decimal" placeholder="0,00" required />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Categoria *</label>
+                            <select asp-for="CategoriaFinanceiraId" class="form-select" required>
+                                <option value="">Selecione</option>
+                                @foreach (var c in categorias) { <option value="@c.Id">@c.NomeCompleto</option> }
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Centro de custo</label>
+                            <select asp-for="CentroCustoId" class="form-select">
+                                <option value="">Nenhum</option>
+                                @foreach (var c in centros) { <option value="@c.Id">@c.Nome</option> }
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Cliente</label>
+                            <select asp-for="ClienteId" class="form-select">
+                                <option value="">Nenhum</option>
+                                @foreach (var c in clientes) { <option value="@c.Id">@c.NomeEmpresa</option> }
+                            </select>
+                        </div>
+                        @if (!receita)
+                        {
+                            <div class="col-md-6">
+                                <label class="form-label">Fornecedor</label>
+                                <select asp-for="FornecedorId" class="form-select">
+                                    <option value="">Nenhum</option>
+                                    @foreach (var f in fornecedores) { <option value="@f.Id">@f.Nome</option> }
+                                </select>
+                            </div>
+                        }
+                        <div class="col-md-6">
+                            <label class="form-label">Contrato</label>
+                            <select asp-for="ContratoId" class="form-select">
+                                <option value="">Nenhum</option>
+                                @foreach (var c in contratos) { <option value="@c.Id">@c.Titulo</option> }
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Responsável</label>
+                            <select asp-for="ResponsavelId" class="form-select">
+                                <option value="">Nenhum</option>
+                                @foreach (var u in usuarios) { <option value="@u.Id">@u.NomeCompleto</option> }
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Observações</label>
+                            <textarea asp-for="Observacoes" class="form-control" rows="2" maxlength="2000"></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card mb-4">
+                <div class="card-header"><span class="card-title">Repetição</span></div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label">Frequência *</label>
+                        <select asp-for="IntervaloMeses" class="form-select" disabled="@temTitulos">
+                            <option value="1">Mensal</option><option value="2">Bimestral</option><option value="3">Trimestral</option>
+                            <option value="6">Semestral</option><option value="12">Anual</option>
+                        </select>
+                        @if (temTitulos) { <input type="hidden" asp-for="IntervaloMeses" /> }
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Primeira competência *</label>
+                        <input type="month" name="InicioCompetencia" value="@M(Model.InicioCompetencia)" class="form-control" required readonly="@temTitulos" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Última competência</label>
+                        <input type="month" name="FimCompetencia" value="@M(Model.FimCompetencia)" class="form-control" />
+                        <div class="form-text">Deixe vazio para não ter término.</div>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-5">
+                            <label class="form-label">Dia do venc. *</label>
+                            <input asp-for="DiaVencimento" type="number" min="1" max="31" class="form-control" required />
+                        </div>
+                        <div class="col-7">
+                            <label class="form-label">Vence no</label>
+                            <select asp-for="MesesAposCompetencia" class="form-select">
+                                <option value="0">mês da competência</option>
+                                <option value="1">mês seguinte</option>
+                                <option value="2">2 meses depois</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-text">Ex.: serviço de dezembro cobrado em 10 de janeiro = dia 10, mês seguinte.</div>
+                </div>
+            </div>
+            <div class="card mb-4">
+                <div class="card-header"><span class="card-title">Pagamento previsto</span></div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label">Conta bancária</label>
+                        <select asp-for="ContaBancariaId" class="form-select">
+                            <option value="">A definir</option>
+                            @foreach (var c in contas) { <option value="@c.Id">@c.Nome</option> }
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label">Forma</label>
+                        <select asp-for="FormaPagamento" class="form-select">
+                            <option value="">Não informada</option>
+                            @foreach (var fp in Enum.GetValues<MeioPagamento>()) { <option value="@fp">@TextosFinanceiro.Forma(fp)</option> }
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <button class="btn btn-@cor w-100 py-2"><i class="bi bi-check-lg me-1"></i> Salvar recorrência</button>
+        </div>
+    </div>
+</form>
+<script>
+document.getElementById('formRecorrencia')?.addEventListener('submit', ev => {
+    const btn = ev.target.querySelector('button.btn-@cor'); if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Salvando...'; }
+});
+</script>

@@ -42,8 +42,8 @@
 @if (pago)
 {
     <div class="alert alert-info text-sm">
-        <i class="bi bi-lock-fill me-1"></i>Este lançamento já está @(receber ? "recebido" : "pago"): valor, desconto, juros, vencimento, conta e forma ficam travados.
-        Para corrigi-los, estorne a baixa nos detalhes do lançamento.
+        <i class="bi bi-lock-fill me-1"></i>Este lançamento já tem @(receber ? "recebimento" : "pagamento") registrado: valor, desconto, juros, vencimento, conta e forma ficam travados.
+        Para corrigi-los, estorne os pagamentos nos detalhes do lançamento.
     </div>
 }
 
@@ -140,8 +140,8 @@
                                 <label class="form-check-label" for="modoParcelado">Parcelado</label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="Modo" id="modoFixo" value="fixo" checked="@(Model.Modo == "fixo")" />
-                                <label class="form-check-label" for="modoFixo">Fixo mensal</label>
+                                <input class="form-check-input" type="radio" name="Modo" id="modoFixo" value="recorrente" checked="@(Model.Modo is "fixo" or "recorrente")" />
+                                <label class="form-check-label" for="modoFixo">Recorrente (fixo)</label>
                             </div>
                         </div>
                         <div id="blocoParcelado" class="row g-2 d-none">
@@ -154,10 +154,23 @@
                         </div>
                         <div id="blocoFixo" class="row g-2 d-none">
                             <div class="col-md-4">
-                                <label class="form-label text-sm">Quantidade de meses</label>
-                                <input asp-for="MesesFixa" type="number" min="2" max="60" class="form-control" />
+                                <label class="form-label text-sm">Frequência</label>
+                                <select asp-for="IntervaloMeses" class="form-select">
+                                    <option value="1">Mensal</option><option value="2">Bimestral</option><option value="3">Trimestral</option>
+                                    <option value="6">Semestral</option><option value="12">Anual</option>
+                                </select>
                             </div>
-                            <div class="col-12 text-xs text-muted">Cria um lançamento por mês com o mesmo valor; vencimento e competência avançam um mês a cada lançamento. (Recorrências automáticas chegam na próxima etapa.)</div>
+                            <div class="col-md-4">
+                                <label class="form-label text-sm">Quantidade de lançamentos</label>
+                                <input asp-for="MesesFixa" type="number" min="2" max="120" class="form-control" />
+                            </div>
+                            <div class="col-md-4 d-flex align-items-end">
+                                <div class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" name="SemTermino" value="true" id="semTermino" checked="@Model.SemTermino" />
+                                    <label class="form-check-label text-sm" for="semTermino">Sem término</label>
+                                </div>
+                            </div>
+                            <div class="col-12 text-xs text-muted">Cria uma recorrência: um lançamento por competência com o mesmo valor, gerado automaticamente @AgenciaOS.Services.Financeiro.RecorrenciaService.HorizonteMeses meses antes. O dia do vencimento e a distância entre competência e vencimento seguem as datas acima.</div>
                         </div>
                     </div>
                 </div>
@@ -246,8 +259,8 @@
                         </div>
                         <div class="mt-2 d-none" id="blocoDataPagamento">
                             <label class="form-label text-sm">Data do @(receber ? "recebimento" : "pagamento") *</label>
-                            <input type="date" name="DataPagamento" value="@D(Model.DataPagamento)" class="form-control" />
-                            <div class="text-xs text-muted mt-1">Exige a conta bancária.</div>
+                            <input type="date" name="DataPagamento" value="@D(Model.DataPagamento)" max="@DataFinanceira.Hoje.ToString("yyyy-MM-dd")" class="form-control" />
+                            <div class="text-xs text-muted mt-1">Exige a conta bancária. O valor total é registrado como pago; para pagamento parcial, salve e use "Registrar pagamento" nos detalhes.</div>
                         </div>
                     }
                 </div>
@@ -285,7 +298,7 @@
     function alternar() {
         const m = modo();
         document.getElementById('blocoParcelado')?.classList.toggle('d-none', m !== 'parcelado');
-        document.getElementById('blocoFixo')?.classList.toggle('d-none', m !== 'fixo');
+        document.getElementById('blocoFixo')?.classList.toggle('d-none', m !== 'recorrente');
         document.querySelectorAll('.bloco-ajustes').forEach(b => b.classList.toggle('d-none', m !== 'normal'));
         document.getElementById('blocoJaPago')?.classList.toggle('d-none', m !== 'normal');
         const ja = document.getElementById('jaPago');

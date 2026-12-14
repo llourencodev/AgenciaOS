@@ -135,6 +135,17 @@ public class PrivacidadeService(
                 .Select(c => new { c.Id, c.Nome, c.Tipo, c.GrupoDre, c.CategoriaPaiId, c.Ativa }).ToListAsync(ct),
             ["financeiro-centros-custo.json"] = await db.CentrosCusto.AsNoTracking().ToListAsync(ct),
             ["financeiro-contas-bancarias.json"] = await db.ContasBancarias.AsNoTracking().ToListAsync(ct),
+            ["financeiro-liquidacoes.json"] = await db.LiquidacoesFinanceiras.AsNoTracking()
+                .Select(l => new { l.Id, l.FinanceiroId, l.Data, l.ValorPrincipal, l.Juros, l.Desconto, l.ContaBancariaId, l.FormaPagamento, l.Observacao,
+                    l.Estornada, l.EstornadaEm, l.MotivoEstorno, l.CriadoPorId, l.CriadoEm }).ToListAsync(ct),
+            ["financeiro-movimentacoes.json"] = await db.MovimentacoesBancarias.AsNoTracking()
+                .Select(m => new { m.Id, m.ContaBancariaId, m.Data, m.Tipo, m.Valor, m.Origem, m.Descricao, m.LiquidacaoId, m.TransferenciaId, m.CriadoEm }).ToListAsync(ct),
+            ["financeiro-transferencias.json"] = await db.TransferenciasBancarias.AsNoTracking()
+                .Select(t => new { t.Id, t.ContaOrigemId, t.ContaDestinoId, t.Data, t.Valor, t.Descricao, t.Estornada, t.EstornadaEm, t.MotivoEstorno, t.CriadoPorId, t.CriadoEm }).ToListAsync(ct),
+            ["financeiro-recorrencias.json"] = await db.RecorrenciasFinanceiras.AsNoTracking()
+                .Select(r => new { r.Id, r.Tipo, r.Descricao, r.Valor, r.IntervaloMeses, r.InicioCompetencia, r.FimCompetencia, r.DiaVencimento,
+                    r.MesesAposCompetencia, r.CategoriaFinanceiraId, r.CentroCustoId, r.ClienteId, r.FornecedorId, r.ContratoId, r.ContaBancariaId,
+                    r.FormaPagamento, r.Ativa, r.EncerradaEm, r.CriadoEm }).ToListAsync(ct),
             ["fornecedores.json"] = await db.Fornecedores.AsNoTracking().ToListAsync(ct),
             ["contratos.json"] = await db.Contratos.AsNoTracking().ToListAsync(ct),
             ["datas-comemorativas.json"] = await db.DatasComemorativas.AsNoTracking().ToListAsync(ct),

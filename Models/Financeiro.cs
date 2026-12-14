@@ -70,14 +70,29 @@ public class Financeiro : IPertenceAgencia
     public ICollection<HistoricoFinanceiro> Historico { get; set; } = [];
     public ICollection<AnexoFinanceiro> Anexos { get; set; } = [];
 
+    // ── Operação financeira (Etapa 3) ──────────────────────────────────
+    /// <summary>
+    /// Soma do principal abatido pelas liquidações não estornadas (mantida pelo serviço, na mesma transação).
+    /// <see cref="Pago"/> e <see cref="DataPagamento"/> passam a ser consequência dela.
+    /// </summary>
+    public decimal ValorPago { get; set; }
+    public ICollection<LiquidacaoFinanceira> Liquidacoes { get; set; } = [];
+    /// <summary>Recorrência que gerou este título (null = lançamento avulso).</summary>
+    public int? RecorrenciaId { get; set; }
+    public RecorrenciaFinanceira? Recorrencia { get; set; }
+
     /// <summary>Valor a liquidar: original − desconto + juros.</summary>
     public decimal ValorTotal => Valor - Desconto + Juros;
+
+    /// <summary>Quanto ainda falta pagar/receber.</summary>
+    public decimal SaldoAberto => Cancelado ? 0 : Math.Max(0, ValorTotal - ValorPago);
 
     public bool Vencida => !Pago && !Cancelado && DataVencimento.Date < Services.Financeiro.DataFinanceira.Hoje;
 
     public StatusTitulo Status => Cancelado ? StatusTitulo.Cancelado
         : Pago ? StatusTitulo.Pago
         : Vencida ? StatusTitulo.Vencido
+        : ValorPago > 0 ? StatusTitulo.ParcialmentePago
         : StatusTitulo.EmAberto;
 
     public string? DescricaoParcela => Parcelado && NumeroParcelas.HasValue && ParcelaAtual.HasValue
@@ -100,7 +115,7 @@ public enum CategoriaFinanceiro
     Outros
 }
 
-/// <summary>ParcialmentePago entra com as liquidações parciais (Etapa 3).</summary>
+/// <summary>Vencido tem prioridade sobre ParcialmentePago: um título parcialmente pago e vencido aparece como vencido.</summary>
 public enum StatusTitulo { EmAberto, ParcialmentePago, Pago, Vencido, Cancelado }
 
 public enum MeioPagamento { Pix, Boleto, Transferencia, CartaoCredito, CartaoDebito, Dinheiro, DebitoAutomatico, Cheque, Outro }

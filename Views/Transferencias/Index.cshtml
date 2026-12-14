@@ -1,0 +1,126 @@
+@model List<AgenciaOS.Models.TransferenciaBancaria>
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@inject AcessoFinanceiro Acesso
+@{
+    ViewData["Title"] = "Transferências";
+    var perms = await Acesso.PermissoesAsync(User);
+    var contas = ViewData["Contas"] as List<ContaBancaria> ?? [];
+    var de = (DateTime)ViewData["De"]!;
+    var ate = (DateTime)ViewData["Ate"]!;
+    var conta = ViewData["Conta"] as int?;
+    var estornadas = (bool)ViewData["Estornadas"]!;
+    var pagina = (int)ViewData["Pagina"]!;
+    var totalPaginas = (int)ViewData["TotalPaginas"]!;
+    string Link(int p) => Url.Action("Index", new { de = de.ToString("yyyy-MM-dd"), ate = ate.ToString("yyyy-MM-dd"), conta, estornadas, pagina = p })!;
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-arrow-left-right me-2 text-primary"></i>Transferências entre contas</h1>
+        <p>@ViewData["Total"] transferência(s) no período · @Dinheiro.Formatar((decimal)ViewData["TotalValor"]!) transferidos (sem estornadas)</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a asp-controller="ContasBancarias" asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-bank me-1"></i> Contas bancárias</a>
+        @if (perms.Contains(PermissoesFinanceiras.Baixar))
+        {
+            <a asp-action="Nova" class="btn btn-primary px-4"><i class="bi bi-plus-lg me-1"></i> Nova transferência</a>
+        }
+    </div>
+</div>
+
+<form method="get" asp-action="Index" class="filter-bar">
+    <div><label class="form-label text-xs mb-1">De</label><input type="date" name="de" value="@de.ToString("yyyy-MM-dd")" class="form-control form-control-sm" /></div>
+    <div><label class="form-label text-xs mb-1">Até</label><input type="date" name="ate" value="@ate.ToString("yyyy-MM-dd")" class="form-control form-control-sm" /></div>
+    <div>
+        <label class="form-label text-xs mb-1">Conta</label>
+        <select name="conta" class="form-select form-select-sm">
+            <option value="">Todas</option>
+            @foreach (var c in contas) { <option value="@c.Id" selected="@(conta == c.Id)">@c.Nome</option> }
+        </select>
+    </div>
+    <div>
+        <label class="form-label text-xs mb-1">Estornadas</label>
+        <select name="estornadas" class="form-select form-select-sm">
+            <option value="true" selected="@estornadas">Mostrar</option>
+            <option value="false" selected="@(!estornadas)">Ocultar</option>
+        </select>
+    </div>
+    <button class="btn btn-primary btn-sm px-3 align-self-end"><i class="bi bi-funnel me-1"></i>Filtrar</button>
+</form>
+
+<div class="card">
+    @if (Model.Any())
+    {
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle">
+                <thead><tr><th>Data</th><th>De</th><th>Para</th><th>Descrição</th><th class="text-end">Valor</th><th>Registrada por</th><th class="text-end"></th></tr></thead>
+                <tbody>
+                    @foreach (var t in Model)
+                    {
+                        <tr class="@(t.Estornada ? "text-muted" : "")">
+                            <td class="text-sm text-nowrap">@t.Data.ToString("dd/MM/yyyy")</td>
+                            <td class="text-sm"><a asp-controller="ContasBancarias" asp-action="Detalhes" asp-route-id="@t.ContaOrigemId" class="text-reset">@t.ContaOrigem?.Nome</a></td>
+                            <td class="text-sm"><a asp-controller="ContasBancarias" asp-action="Detalhes" asp-route-id="@t.ContaDestinoId" class="text-reset">@t.ContaDestino?.Nome</a></td>
+                            <td class="text-sm">
+                                @(t.Descricao ?? "—")
+                                @if (t.Estornada) { <div class="text-xs"><span class="badge bg-secondary">Estornada</span> @t.MotivoEstorno</div> }
+                            </td>
+                            <td class="text-end fw-700 text-nowrap @(t.Estornada ? "text-decoration-line-through" : "")">@Dinheiro.Formatar(t.Valor)</td>
+                            <td class="text-xs text-muted">@(t.CriadoPorNome ?? "—")<br />@t.CriadoEm.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                            <td class="text-end">
+                                @if (!t.Estornada && perms.Contains(PermissoesFinanceiras.CancelarEstornar))
+                                {
+                                    <button class="btn btn-xs btn-outline-warning" data-bs-toggle="modal" data-bs-target="#estornoTransf" data-id="@t.Id"><i class="bi bi-arrow-counterclockwise"></i> Estornar</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (totalPaginas > 1)
+        {
+            <div class="card-footer d-flex justify-content-between align-items-center">
+                <span class="text-sm text-muted">Página @pagina de @totalPaginas</span>
+                <ul class="pagination pagination-sm mb-0">
+                    <li class="page-item @(pagina <= 1 ? "disabled" : "")"><a class="page-link" href="@Link(pagina - 1)">Anterior</a></li>
+                    <li class="page-item @(pagina >= totalPaginas ? "disabled" : "")"><a class="page-link" href="@Link(pagina + 1)">Próxima</a></li>
+                </ul>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="empty-state">
+            <i class="bi bi-arrow-left-right empty-state-icon text-primary"></i>
+            <h5>Nenhuma transferência no período</h5>
+            <p>Transferências movem dinheiro entre as contas da agência sem afetar receitas e despesas.</p>
+        </div>
+    }
+</div>
+
+<div class="modal fade" id="estornoTransf" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="post" asp-action="Estornar" id="formEstornoTransf">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" id="estornoTransfId" />
+                <div class="modal-header"><h5 class="modal-title">Estornar transferência</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                <div class="modal-body">
+                    <p class="text-sm">Os saldos das duas contas voltam ao que eram. A transferência continua registrada como estornada, com o motivo.</p>
+                    <label class="form-label">Motivo *</label>
+                    <textarea name="motivo" class="form-control" rows="2" required maxlength="500"></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Voltar</button>
+                    <button class="btn btn-warning">Estornar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<script>
+document.getElementById('estornoTransf')?.addEventListener('show.bs.modal', ev => {
+    document.getElementById('estornoTransfId').value = ev.relatedTarget?.dataset.id || '';
+});
+</script>

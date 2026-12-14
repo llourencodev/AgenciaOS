@@ -11,6 +11,10 @@
     var contas = ViewData["Contas"] as List<ContaBancaria> ?? [];
     var returnUrl = Url.Action("Detalhes", new { id = Model.Id });
     string D(DateTime? d) => d?.ToString("dd/MM/yyyy") ?? "—";
+    var serie = ViewData["Serie"] as List<AgenciaOS.Models.Financeiro> ?? [];
+    var temPagamento = Model.ValorPago > 0 || Model.Pago;
+    var jaTeveBaixa = Model.Liquidacoes.Any() || Model.Historico.Any(h => h.Acao == "Baixa");
+    var verbo = receber ? "recebimento" : "pagamento";
 }
 
 <div class="page-header">
@@ -31,8 +35,8 @@
         @if (!Model.Pago && !Model.Cancelado && perms.Contains(PermissoesFinanceiras.Baixar))
         {
             <button type="button" class="btn btn-@cor" data-bs-toggle="modal" data-bs-target="#baixaModal"
-                    data-id="@Model.Id" data-descricao="@Model.Descricao" data-valor="@Dinheiro.Formatar(Model.ValorTotal)" data-conta="@Model.ContaBancariaId" data-forma="@Model.FormaPagamento">
-                <i class="bi bi-check2-circle me-1"></i> Registrar @(receber ? "recebimento" : "pagamento")
+                    data-id="@Model.Id" data-descricao="@Model.Descricao" data-valor="@Dinheiro.Formatar(Model.SaldoAberto)" data-saldo="@Dinheiro.Campo(Model.SaldoAberto)" data-conta="@Model.ContaBancariaId" data-forma="@Model.FormaPagamento">
+                <i class="bi bi-check2-circle me-1"></i> Registrar @verbo
             </button>
         }
         @if (perms.Contains(PermissoesFinanceiras.CancelarEstornar))
@@ -40,11 +44,11 @@
             <div class="dropdown">
                 <button class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-three-dots"></i></button>
                 <ul class="dropdown-menu dropdown-menu-end">
-                    @if (Model.Pago)
+                    @if (Model.Liquidacoes.Any(l => !l.Estornada))
                     {
-                        <li><button class="dropdown-item" data-bs-toggle="modal" data-bs-target="#estornoModal"><i class="bi bi-arrow-counterclockwise me-2"></i>Estornar baixa</button></li>
+                        <li><button class="dropdown-item" data-bs-toggle="modal" data-bs-target="#estornoModal"><i class="bi bi-arrow-counterclockwise me-2"></i>Estornar @(Model.Liquidacoes.Count(l => !l.Estornada) > 1 ? "todos os " + verbo + "s" : "o " + verbo)</button></li>
                     }
-                    @if (!Model.Pago && !Model.Cancelado)
+                    @if (!temPagamento && !Model.Cancelado)
                     {
                         <li><button class="dropdown-item" data-bs-toggle="modal" data-bs-target="#cancelarModal"><i class="bi bi-x-circle me-2"></i>Cancelar lançamento</button></li>
                     }
@@ -57,7 +61,7 @@
                             </form>
                         </li>
                     }
-                    @if (!Model.Pago && !Model.Historico.Any(h => h.Acao == "Baixa"))
+                    @if (!temPagamento && !jaTeveBaixa && Model.RecorrenciaId == null)
                     {
                         <li><hr class="dropdown-divider" /></li>
                         <li>
@@ -109,6 +113,82 @@
 
         <div class="card mb-4">
             <div class="card-header">
+                <span class="card-title"><i class="bi bi-cash-coin me-1"></i>@(receber ? "Recebimentos" : "Pagamentos")</span>
+                <span class="text-xs text-muted">@Dinheiro.Formatar(Model.ValorPago) de @Dinheiro.Formatar(Model.ValorTotal)</span>
+            </div>
+            @if (Model.Liquidacoes.Any())
+            {
+                <div class="table-responsive">
+                    <table class="table mb-0 align-middle text-sm">
+                        <thead><tr><th>Data</th><th>Conta</th><th class="text-end">Abatido</th><th class="text-end">Juros</th><th class="text-end">Desconto</th><th class="text-end">@(receber ? "Recebido" : "Pago")</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var l in Model.Liquidacoes)
+                            {
+                                <tr class="@(l.Estornada ? "text-muted" : "")">
+                                    <td class="text-nowrap">
+                                        @l.Data.ToString("dd/MM/yyyy")
+                                        <div class="text-xs text-muted">@(l.FormaPagamento is { } lf ? TextosFinanceiro.Forma(lf) : "") @(l.CriadoPorNome != null ? "· " + l.CriadoPorNome : "")</div>
+                                    </td>
+                                    <td>@l.ContaBancaria?.Nome</td>
+                                    <td class="text-end text-nowrap">@Dinheiro.Formatar(l.ValorPrincipal)</td>
+                                    <td class="text-end text-nowrap">@(l.Juros > 0 ? Dinheiro.Formatar(l.Juros) : "—")</td>
+                                    <td class="text-end text-nowrap">@(l.Desconto > 0 ? Dinheiro.Formatar(l.Desconto) : "—")</td>
+                                    <td class="text-end text-nowrap fw-700 @(l.Estornada ? "text-decoration-line-through" : "text-" + cor)">@Dinheiro.Formatar(l.ValorMovimentado)</td>
+                                    <td class="text-end">
+                                        @if (l.Estornada)
+                                        {
+                                            <span class="badge bg-secondary" title="@l.MotivoEstorno">Estornado</span>
+                                        }
+                                        else if (perms.Contains(PermissoesFinanceiras.CancelarEstornar))
+                                        {
+                                            <button class="btn btn-xs btn-outline-warning" data-bs-toggle="modal" data-bs-target="#estornoLiqModal" data-id="@l.Id" data-desc="@l.Data.ToString("dd/MM/yyyy") · @Dinheiro.Formatar(l.ValorMovimentado)"><i class="bi bi-arrow-counterclockwise me-1"></i>Estornar</button>
+                                        }
+                                    </td>
+                                </tr>
+                                @if (!string.IsNullOrEmpty(l.Observacao) || (l.Estornada && l.MotivoEstorno != null))
+                                {
+                                    <tr><td colspan="7" class="pt-0 border-top-0"><span class="text-xs text-muted">@l.Observacao @(l.Estornada ? "Motivo do estorno: " + l.MotivoEstorno : "")</span></td></tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            else
+            {
+                <div class="card-body text-sm text-muted">Nenhum @verbo registrado.</div>
+            }
+        </div>
+
+        @if (serie.Count > 1)
+        {
+            <div class="card mb-4">
+                <div class="card-header">
+                    <span class="card-title"><i class="bi @(Model.RecorrenciaId != null ? "bi-arrow-repeat" : "bi-collection") me-1"></i>@(Model.RecorrenciaId != null ? "Outros lançamentos da recorrência" : "Parcelas deste parcelamento")</span>
+                    @if (Model.RecorrenciaId != null) { <a asp-controller="Recorrencias" asp-action="Detalhes" asp-route-id="@Model.RecorrenciaId" class="text-sm">Ver recorrência</a> }
+                    else { <span class="text-xs text-muted">@serie.Count(x => x.Pago) de @serie.Count quitadas · falta @Dinheiro.Formatar(serie.Sum(x => x.SaldoAberto))</span> }
+                </div>
+                <div class="table-responsive">
+                    <table class="table mb-0 align-middle text-sm">
+                        <tbody>
+                            @foreach (var x in serie)
+                            {
+                                <tr class="@(x.Id == Model.Id ? "table-active" : "")">
+                                    <td class="text-nowrap">@(x.DescricaoParcela ?? x.DataCompetencia.ToString("MM/yyyy"))</td>
+                                    <td class="text-nowrap">vence @x.DataVencimento.ToString("dd/MM/yyyy")</td>
+                                    <td><a asp-action="Detalhes" asp-route-id="@x.Id" class="text-reset">@x.Descricao</a></td>
+                                    <td class="text-end fw-600">@Dinheiro.Formatar(x.ValorTotal)</td>
+                                    <td><span class="badge @TextosFinanceiro.ClasseStatus(x.Status)">@TextosFinanceiro.Status(x.Status, x.Tipo)</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+
+        <div class="card mb-4">
+            <div class="card-header">
                 <span class="card-title"><i class="bi bi-paperclip me-1"></i>Comprovantes e documentos</span>
             </div>
             <div class="card-body">
@@ -121,7 +201,7 @@
                                 <a asp-action="Anexo" asp-route-id="@a.Id" target="_blank" class="text-sm"><i class="bi bi-file-earmark me-1"></i>@a.NomeOriginal</a>
                                 <span class="d-flex align-items-center gap-2">
                                     <span class="text-xs text-muted">@(a.TamanhoBytes / 1024) KB · @a.CriadoEm.ToLocalTime().ToString("dd/MM/yyyy")</span>
-                                    @if (!Model.Pago && perms.Contains(PermissoesFinanceiras.Editar))
+                                    @if (!temPagamento && perms.Contains(PermissoesFinanceiras.Editar))
                                     {
                                         <form method="post" asp-action="RemoverAnexo" asp-route-id="@a.Id" onsubmit="return confirm('Remover este anexo?');">
                                             @Html.AntiForgeryToken()
@@ -178,6 +258,16 @@
                 <div class="d-flex justify-content-between text-sm mb-1"><span>Desconto</span><span>− @Dinheiro.Formatar(Model.Desconto)</span></div>
                 <div class="d-flex justify-content-between text-sm mb-2"><span>Juros / multa</span><span>+ @Dinheiro.Formatar(Model.Juros)</span></div>
                 <div class="d-flex justify-content-between border-top pt-2"><span class="fw-700">Total</span><span class="fw-800 fs-5 text-@cor">@Dinheiro.Formatar(Model.ValorTotal)</span></div>
+                @if (!Model.Cancelado)
+                {
+                    <div class="d-flex justify-content-between text-sm mt-2"><span>@(receber ? "Recebido" : "Pago") (abatido)</span><span>@Dinheiro.Formatar(Model.ValorPago)</span></div>
+                    <div class="d-flex justify-content-between mt-1"><span class="fw-700">Falta</span><span class="fw-800 @(Model.SaldoAberto > 0 ? "text-warning" : "text-success")">@Dinheiro.Formatar(Model.SaldoAberto)</span></div>
+                    @if (Model.ValorTotal > 0)
+                    {
+                        var pct = (int)Math.Round(Math.Min(100, Model.ValorPago / Model.ValorTotal * 100));
+                        <div class="progress mt-2" style="height:6px;"><div class="progress-bar bg-@cor" style="width:@pct%"></div></div>
+                    }
+                }
             </div>
         </div>
         <div class="card">
@@ -195,7 +285,8 @@
                 </div>
                 <div class="mb-3">
                     <div class="text-muted text-xs">@(receber ? "Recebimento" : "Pagamento") (realização)</div>
-                    <div class="fw-700">@(Model.Pago ? D(Model.DataPagamento) : "Ainda não " + (receber ? "recebido" : "pago"))</div>
+                    <div class="fw-700">@(Model.Pago ? D(Model.DataPagamento) : Model.ValorPago > 0 ? "Parcial (" + Model.Liquidacoes.Count(l => !l.Estornada) + " " + verbo + (Model.Liquidacoes.Count(l => !l.Estornada) == 1 ? "" : "s") + ")" : "Ainda não " + (receber ? "recebido" : "pago"))</div>
+                    @if (Model.Pago && Model.Liquidacoes.Count(l => !l.Estornada) > 1) { <div class="text-xs text-muted">data do último @verbo; veja todos ao lado</div> }
                 </div>
                 <div class="mb-3"><div class="text-muted text-xs">Emissão</div><div>@D(Model.DataEmissao)</div></div>
                 <div class="mb-3"><div class="text-muted text-xs">Conta bancária</div><div>@(Model.ContaBancaria?.Nome ?? "A definir")</div></div>
@@ -212,9 +303,9 @@
         <div class="modal-content">
             <form method="post" asp-action="EstornarBaixa" asp-route-id="@Model.Id">
                 @Html.AntiForgeryToken()
-                <div class="modal-header"><h5 class="modal-title">Estornar baixa</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                <div class="modal-header"><h5 class="modal-title">Estornar @verbo@(Model.Liquidacoes.Count(l => !l.Estornada) > 1 ? "s" : "")</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
                 <div class="modal-body">
-                    <p class="text-sm">O lançamento volta a ficar em aberto. O registro da baixa e do estorno fica no histórico.</p>
+                    <p class="text-sm">Todos os @(verbo)s que ainda valem são estornados e o lançamento volta a ficar em aberto. Os saldos das contas são corrigidos por movimentações de estorno; nada é apagado.</p>
                     <label class="form-label">Motivo *</label>
                     <textarea name="motivo" class="form-control" rows="2" required maxlength="500"></textarea>
                 </div>
@@ -246,3 +337,30 @@
         </div>
     </div>
 </div>
+
+<div class="modal fade" id="estornoLiqModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="post" asp-action="EstornarLiquidacao" id="formEstornoLiq">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" id="estornoLiqId" />
+                <div class="modal-header"><h5 class="modal-title">Estornar @verbo de <span id="estornoLiqDesc"></span></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                <div class="modal-body">
+                    <p class="text-sm">O valor abatido volta para o saldo em aberto e a conta bancária recebe uma movimentação de estorno na mesma data. O registro continua no histórico.</p>
+                    <label class="form-label">Motivo *</label>
+                    <textarea name="motivo" class="form-control" rows="2" required maxlength="500"></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Voltar</button>
+                    <button class="btn btn-warning">Estornar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<script>
+document.getElementById('estornoLiqModal')?.addEventListener('show.bs.modal', ev => {
+    document.getElementById('estornoLiqId').value = ev.relatedTarget?.dataset.id || '';
+    document.getElementById('estornoLiqDesc').textContent = ev.relatedTarget?.dataset.desc || '';
+});
+</script>

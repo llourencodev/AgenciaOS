@@ -13,10 +13,13 @@ using Titulo = AgenciaOS.Models.Financeiro;
 /// Regras de negócio dos títulos financeiros (contas a pagar e a receber) e dos cadastros de apoio.
 /// Todo cálculo é feito aqui, sobre os registros do banco; controllers só orquestram e views só formatam.
 /// </summary>
-public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, ServicoArquivos arquivos, ILogger<FinanceiroService> logger)
+public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, ServicoArquivos arquivos,
+    LiquidacaoService liquidacoes, RecorrenciaService recorrencias, ILogger<FinanceiroService> logger)
 {
     public record Resultado(bool Ok, string? Erro = null, List<Titulo>? Titulos = null)
     {
+        /// <summary>Preenchido quando o lançamento virou uma recorrência.</summary>
+        public int? RecorrenciaId { get; init; }
         public static Resultado Falha(string erro) => new(false, erro);
     }
 
@@ -99,6 +102,9 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
             db.ChangeTracker.Clear();
         }
 
+        // Recorrências: gera o que faltar (o worker também gera, mas assim a tela já abre atualizada)
+        await recorrencias.GerarAsync(ct: ct);
+
         if (!await db.Financeiros.AnyAsync(f => f.CategoriaFinanceiraId == null, ct)) return;
 
         var categorias = await db.CategoriasFinanceiras.AsNoTracking().ToListAsync(ct);
@@ -126,26 +132,17 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
         var hoje = DataFinanceira.Hoje;
         q = q.Where(x => x.Tipo == f.Tipo);
 
-        if (f.De is { } de)
+        if (f.De != null || f.Ate != null)
         {
-            var d = DataFinanceira.Dia(de);
+            var d = f.De is { } de ? DataFinanceira.Dia(de) : DateTime.MinValue.ToUniversalTime();
+            var a = f.Ate is { } ate ? DataFinanceira.Dia(ate).AddDays(1) : DateTime.MaxValue.ToUniversalTime(); // inclusivo
             q = f.Base switch
             {
-                "competencia" => q.Where(x => x.DataCompetencia >= d),
-                "pagamento" => q.Where(x => x.DataPagamento >= d),
-                "emissao" => q.Where(x => x.DataEmissao >= d),
-                _ => q.Where(x => x.DataVencimento >= d)
-            };
-        }
-        if (f.Ate is { } ate)
-        {
-            var a = DataFinanceira.Dia(ate).AddDays(1); // inclusivo
-            q = f.Base switch
-            {
-                "competencia" => q.Where(x => x.DataCompetencia < a),
-                "pagamento" => q.Where(x => x.DataPagamento < a),
-                "emissao" => q.Where(x => x.DataEmissao < a),
-                _ => q.Where(x => x.DataVencimento < a)
+                "competencia" => q.Where(x => x.DataCompetencia >= d && x.DataCompetencia < a),
+                // Realização: o título entra no período de cada pagamento/recebimento (inclusive parcial) que continua valendo
+                "pagamento" => q.Where(x => x.Liquidacoes.Any(l => !l.Estornada && l.Data >= d && l.Data < a)),
+                "emissao" => q.Where(x => x.DataEmissao >= d && x.DataEmissao < a),
+                _ => q.Where(x => x.DataVencimento >= d && x.DataVencimento < a)
             };
         }
 
@@ -153,6 +150,7 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
         {
             "pendentes" => q.Where(x => !x.Cancelado && !x.Pago),
             "aberto" => q.Where(x => !x.Cancelado && !x.Pago && x.DataVencimento >= hoje),
+            "parcial" => q.Where(x => !x.Cancelado && !x.Pago && x.ValorPago > 0),
             "vencido" => q.Where(x => !x.Cancelado && !x.Pago && x.DataVencimento < hoje),
             "pago" => q.Where(x => !x.Cancelado && x.Pago),
             "cancelado" => q.Where(x => x.Cancelado),
@@ -189,10 +187,11 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
             .GroupBy(_ => 1)
             .Select(g => new
             {
-                Aberto = g.Where(x => !x.Cancelado && !x.Pago).Sum(x => x.Valor - x.Desconto + x.Juros),
-                Vencido = g.Where(x => !x.Cancelado && !x.Pago && x.DataVencimento < hoje).Sum(x => x.Valor - x.Desconto + x.Juros),
+                // Em aberto e vencido: só o que falta (descontadas as liquidações parciais)
+                Aberto = g.Where(x => !x.Cancelado && !x.Pago).Sum(x => x.Valor - x.Desconto + x.Juros - x.ValorPago),
+                Vencido = g.Where(x => !x.Cancelado && !x.Pago && x.DataVencimento < hoje).Sum(x => x.Valor - x.Desconto + x.Juros - x.ValorPago),
                 QtdVencidos = g.Count(x => !x.Cancelado && !x.Pago && x.DataVencimento < hoje),
-                Liquidado = g.Where(x => !x.Cancelado && x.Pago).Sum(x => x.Valor - x.Desconto + x.Juros),
+                Liquidado = g.Where(x => !x.Cancelado).Sum(x => x.ValorPago),
                 Geral = g.Where(x => !x.Cancelado).Sum(x => x.Valor - x.Desconto + x.Juros),
                 Qtd = g.Count()
             })
@@ -231,6 +230,8 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
             .Include(x => x.CentroCusto).Include(x => x.ContaBancaria).Include(x => x.Contrato)
             .Include(x => x.Historico.OrderByDescending(h => h.Quando))
             .Include(x => x.Anexos.OrderBy(a => a.CriadoEm))
+            .Include(x => x.Liquidacoes.OrderBy(l => l.Data).ThenBy(l => l.Id)).ThenInclude(l => l.ContaBancaria)
+            .Include(x => x.Recorrencia)
             .AsSplitQuery()
             .FirstOrDefaultAsync(x => x.Id == id, ct);
 
@@ -295,13 +296,17 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
 
         if (atual == null)
         {
+            if (form.Modo == "fixo") form.Modo = "recorrente";
+            if (form.Modo is not ("normal" or "parcelado" or "recorrente")) erros.Add("Modo de lançamento inválido.");
             if (form.Modo == "parcelado" && form.NumeroParcelas is < 2 or > 120) erros.Add("O parcelamento deve ter de 2 a 120 parcelas.");
-            if (form.Modo == "fixo" && form.MesesFixa is < 2 or > 60) erros.Add("A despesa/receita fixa deve ter de 2 a 60 meses.");
+            if (form.Modo == "recorrente" && !form.SemTermino && form.MesesFixa is < 2 or > 120) erros.Add("A recorrência deve ter de 2 a 120 lançamentos (ou marque \"sem término\").");
+            if (form.Modo == "recorrente" && !RecorrenciaService.Intervalos.Contains(form.IntervaloMeses)) erros.Add("Frequência inválida.");
             if (form.Modo != "normal" && (desconto > 0 || juros > 0)) erros.Add("Desconto e juros são informados em cada parcela, depois de criadas.");
             if (form.JaPago)
             {
                 if (form.Modo != "normal") erros.Add("Só é possível registrar como já liquidado um lançamento único.");
                 if (form.DataPagamento == null) erros.Add("Informe a data do pagamento/recebimento.");
+                else if (DataFinanceira.Dia(form.DataPagamento.Value) > DataFinanceira.Hoje) erros.Add("A data do pagamento/recebimento não pode ser futura.");
                 if (form.ContaBancariaId == null) erros.Add("Informe a conta bancária usada no pagamento/recebimento.");
             }
         }
@@ -362,29 +367,29 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
                 titulos.Add(t);
             }
         }
-        else if (form.Modo == "fixo")
+        else if (form.Modo == "recorrente")
         {
-            var grupo = Guid.NewGuid();
-            for (var i = 0; i < form.MesesFixa; i++)
+            // Receita/despesa fixa vira uma recorrência: cada mês tem a sua competência e os títulos são gerados com antecedência
+            var inicio = DataFinanceira.InicioMes(competencia.Year, competencia.Month);
+            var meses = (vencimento.Year - competencia.Year) * 12 + vencimento.Month - competencia.Month;
+            var rec = await recorrencias.SalvarAsync(new RecorrenciaForm
             {
-                var t = Base();
-                t.Valor = v.Valor;
-                t.DataVencimento = DataFinanceira.SomarMeses(vencimento, i);
-                // Despesa/receita fixa: cada mês tem a sua competência
-                t.DataCompetencia = DataFinanceira.SomarMeses(competencia, i);
-                t.ContaFixa = true; t.GrupoParcelamentoId = grupo;
-                titulos.Add(t);
-            }
+                Tipo = form.Tipo, Descricao = form.Descricao, Valor = form.Valor, IntervaloMeses = form.IntervaloMeses,
+                InicioCompetencia = inicio,
+                FimCompetencia = form.SemTermino ? null : inicio.AddMonths((form.MesesFixa - 1) * form.IntervaloMeses),
+                DiaVencimento = vencimento.Day, MesesAposCompetencia = Math.Clamp(meses, 0, 12),
+                CategoriaFinanceiraId = form.CategoriaFinanceiraId, CentroCustoId = form.CentroCustoId, ClienteId = form.ClienteId,
+                FornecedorId = form.FornecedorId, ContratoId = form.ContratoId, ContaBancariaId = form.ContaBancariaId,
+                FormaPagamento = form.FormaPagamento, ResponsavelId = form.ResponsavelId, Observacoes = form.Observacoes
+            }, usuario, ct);
+            if (!rec.Ok) return Resultado.Falha(rec.Erro!);
+            var gerados = await db.Financeiros.Where(f => f.RecorrenciaId == rec.Recorrencia!.Id).OrderBy(f => f.DataCompetencia).ToListAsync(ct);
+            return new Resultado(true, null, gerados) { RecorrenciaId = rec.Recorrencia!.Id };
         }
         else
         {
             var t = Base();
             t.Valor = v.Valor; t.Desconto = v.Desconto; t.Juros = v.Juros;
-            if (form.JaPago)
-            {
-                t.Pago = true;
-                t.DataPagamento = DataFinanceira.Dia(form.DataPagamento!.Value);
-            }
             titulos.Add(t);
         }
 
@@ -392,11 +397,20 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
         db.Financeiros.AddRange(titulos);
         await db.SaveChangesAsync(ct);
         foreach (var t in titulos)
-        {
             Historico(t, usuario, "Criado", $"{Dinheiro.Formatar(t.ValorTotal)} · competência {t.DataCompetencia:dd/MM/yyyy} · vencimento {t.DataVencimento:dd/MM/yyyy}");
-            if (t.Pago) Historico(t, usuario, "Baixa", $"{(t.Tipo == TipoFinanceiro.Entrada ? "Recebido" : "Pago")} em {t.DataPagamento:dd/MM/yyyy}: {Dinheiro.Formatar(t.ValorTotal)}");
-        }
         await db.SaveChangesAsync(ct);
+        if (form.JaPago)
+        {
+            // Já liquidado: uma liquidação de verdade (com movimentação bancária), na mesma transação
+            var t = titulos[0];
+            var r = await liquidacoes.LiquidarAsync(new LiquidacaoService.Pedido(t.Id, form.DataPagamento!.Value, form.ContaBancariaId!.Value, form.FormaPagamento), usuario, ct);
+            if (!r.Ok)
+            {
+                await tx.RollbackAsync(CancellationToken.None);
+                db.ChangeTracker.Clear();
+                return Resultado.Falha(r.Erro!);
+            }
+        }
         await tx.CommitAsync(ct);
         return new Resultado(true, null, titulos);
     }
@@ -429,12 +443,12 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
         var vencimento = DataFinanceira.Dia(form.DataVencimento!.Value);
         var emissao = form.DataEmissao is { } e ? DataFinanceira.Dia(e) : (DateTime?)null;
 
-        if (t.Pago)
+        if (t.Pago || t.ValorPago > 0)
         {
-            // Já liquidado: os campos que formam o valor realizado ficam travados (evita contabilizar de novo)
+            // Com pagamento/recebimento (total ou parcial): os campos que formam o valor realizado ficam travados
             if (v.Valor != t.Valor || v.Desconto != t.Desconto || v.Juros != t.Juros || vencimento != t.DataVencimento
                 || form.ContaBancariaId != t.ContaBancariaId || form.FormaPagamento != t.FormaPagamento)
-                return Resultado.Falha("Lançamento já liquidado: valor, desconto, juros, vencimento, conta e forma de pagamento não podem ser alterados. Estorne a baixa antes, se precisar corrigir.");
+                return Resultado.Falha("Lançamento com pagamento/recebimento registrado: valor, desconto, juros, vencimento, conta e forma de pagamento não podem ser alterados. Estorne os pagamentos antes, se precisar corrigir.");
         }
         else
         {
@@ -465,52 +479,14 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
         return await SalvarComVersaoAsync(t, ct);
     }
 
-    // ── Baixa simples, estorno, cancelamento e exclusão ───────────────
-
-    /// <summary>
-    /// Liquida o título inteiro (pagamento ou recebimento). Um título liquidado não pode ser liquidado de novo.
-    /// Pagamentos parciais e baixa em lote chegam na Etapa 3.
-    /// </summary>
-    public async Task<Resultado> BaixarAsync(int id, DateTime data, int contaBancariaId, MeioPagamento? forma, Usuario? usuario, CancellationToken ct = default)
-    {
-        var t = await db.Financeiros.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (t == null) return Resultado.Falha("Lançamento não encontrado.");
-        if (t.Cancelado) return Resultado.Falha("Lançamento cancelado não pode ser liquidado.");
-        if (t.Pago) return Resultado.Falha("Este lançamento já está liquidado.");
-        var conta = await db.ContasBancarias.AsNoTracking().FirstOrDefaultAsync(c => c.Id == contaBancariaId, ct);
-        if (conta == null) return Resultado.Falha("Selecione a conta bancária.");
-        if (!conta.Ativa) return Resultado.Falha("A conta bancária selecionada está desativada.");
-
-        t.Pago = true;
-        t.DataPagamento = DataFinanceira.Dia(data);
-        t.ContaBancariaId = contaBancariaId;
-        if (forma != null) t.FormaPagamento = forma;
-        Historico(t, usuario, "Baixa",
-            $"{(t.Tipo == TipoFinanceiro.Entrada ? "Recebido" : "Pago")} em {t.DataPagamento:dd/MM/yyyy}: {Dinheiro.Formatar(t.ValorTotal)} na conta {conta.Nome}");
-        return await SalvarComVersaoAsync(t, ct);
-    }
-
-    /// <summary>Desfaz a liquidação, mantendo o registro no histórico (estorno rastreável).</summary>
-    public async Task<Resultado> EstornarBaixaAsync(int id, string? motivo, Usuario? usuario, CancellationToken ct = default)
-    {
-        var t = await db.Financeiros.Include(x => x.ContaBancaria).FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (t == null) return Resultado.Falha("Lançamento não encontrado.");
-        if (!t.Pago) return Resultado.Falha("Este lançamento não está liquidado.");
-        if (string.IsNullOrWhiteSpace(motivo)) return Resultado.Falha("Informe o motivo do estorno.");
-
-        Historico(t, usuario, "Estorno da baixa",
-            $"Desfeita a liquidação de {t.DataPagamento:dd/MM/yyyy} ({Dinheiro.Formatar(t.ValorTotal)}{(t.ContaBancaria != null ? ", conta " + t.ContaBancaria.Nome : "")}). Motivo: {motivo.Trim()}");
-        t.Pago = false;
-        t.DataPagamento = null;
-        return await SalvarComVersaoAsync(t, ct);
-    }
+    // ── Cancelamento e exclusão (pagamentos e estornos ficam no LiquidacaoService) ──
 
     public async Task<Resultado> CancelarAsync(int id, string? motivo, Usuario? usuario, CancellationToken ct = default)
     {
         var t = await db.Financeiros.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (t == null) return Resultado.Falha("Lançamento não encontrado.");
         if (t.Cancelado) return Resultado.Falha("Este lançamento já está cancelado.");
-        if (t.Pago) return Resultado.Falha("Lançamento liquidado não pode ser cancelado. Estorne a baixa antes.");
+        if (t.Pago || t.ValorPago > 0) return Resultado.Falha("Lançamento com pagamento/recebimento registrado não pode ser cancelado. Estorne os pagamentos antes.");
         if (string.IsNullOrWhiteSpace(motivo)) return Resultado.Falha("Informe o motivo do cancelamento.");
 
         t.Cancelado = true;
@@ -541,8 +517,11 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
     {
         var t = await db.Financeiros.Include(x => x.Anexos).FirstOrDefaultAsync(x => x.Id == id, ct);
         if (t == null) return Resultado.Falha("Lançamento não encontrado.");
-        if (t.Pago || await db.HistoricosFinanceiros.AnyAsync(h => h.FinanceiroId == id && h.Acao == "Baixa", ct))
+        if (t.Pago || t.ValorPago > 0 || await db.LiquidacoesFinanceiras.AnyAsync(l => l.FinanceiroId == id, ct)
+            || await db.HistoricosFinanceiros.AnyAsync(h => h.FinanceiroId == id && h.Acao == "Baixa", ct))
             return Resultado.Falha("Este lançamento já teve pagamento/recebimento e não pode ser excluído. Use \"Cancelar\".");
+        if (t.RecorrenciaId != null)
+            return Resultado.Falha("Lançamento gerado por recorrência não é excluído (seria gerado de novo). Use \"Cancelar\".");
 
         var chaves = t.Anexos.Select(a => a.ChaveArmazenamento).ToList();
         db.AnexosFinanceiros.RemoveRange(t.Anexos);
@@ -594,7 +573,7 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
     {
         var a = await db.AnexosFinanceiros.Include(x => x.Financeiro).FirstOrDefaultAsync(x => x.Id == anexoId, ct);
         if (a?.Financeiro == null) return Resultado.Falha("Anexo não encontrado.");
-        if (a.Financeiro.Pago) return Resultado.Falha("Comprovantes de lançamentos liquidados não podem ser removidos.");
+        if (a.Financeiro.Pago || a.Financeiro.ValorPago > 0) return Resultado.Falha("Comprovantes de lançamentos com pagamento/recebimento não podem ser removidos.");
         db.AnexosFinanceiros.Remove(a);
         Historico(a.Financeiro, usuario, "Anexo removido", a.NomeOriginal);
         await db.SaveChangesAsync(ct);
@@ -603,44 +582,10 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
         return new Resultado(true, null, [a.Financeiro]);
     }
 
-    // ── Contas bancárias ──────────────────────────────────────────────
-
-    /// <summary>
-    /// Saldo atual = saldo inicial + entradas liquidadas − saídas liquidadas nessa conta, a partir da data do saldo inicial.
-    /// (Na Etapa 3 o saldo passa a vir das movimentações bancárias, que incluem transferências.)
-    /// </summary>
-    public async Task<List<SaldoConta>> SaldosAsync(bool incluirInativas = true, CancellationToken ct = default)
-    {
-        var contas = await db.ContasBancarias.AsNoTracking()
-            .Where(c => incluirInativas || c.Ativa)
-            .OrderByDescending(c => c.Ativa).ThenBy(c => c.Nome).ToListAsync(ct);
-
-        var mov = await db.Financeiros.AsNoTracking()
-            .Where(f => f.Pago && !f.Cancelado && f.ContaBancariaId != null && f.DataPagamento >= f.ContaBancaria!.DataSaldoInicial)
-            .GroupBy(f => f.ContaBancariaId!.Value)
-            .Select(g => new
-            {
-                Conta = g.Key,
-                Entradas = g.Where(f => f.Tipo == TipoFinanceiro.Entrada).Sum(f => f.Valor - f.Desconto + f.Juros),
-                Saidas = g.Where(f => f.Tipo == TipoFinanceiro.Saida).Sum(f => f.Valor - f.Desconto + f.Juros)
-            })
-            .ToDictionaryAsync(x => x.Conta, ct);
-
-        return contas.Select(c => mov.TryGetValue(c.Id, out var m) ? new SaldoConta(c, m.Entradas, m.Saidas) : new SaldoConta(c, 0, 0)).ToList();
-    }
-
     // ── Apoio ─────────────────────────────────────────────────────────
 
-    private void Historico(Titulo t, Usuario? usuario, string acao, string? detalhes)
-    {
-        var h = new HistoricoFinanceiro
-        {
-            Financeiro = t, Acao = acao, UsuarioId = usuario?.Id, UsuarioNome = usuario?.NomeCompleto,
-            Detalhes = detalhes is { Length: > 4000 } ? detalhes[..4000] : detalhes, Quando = DateTime.UtcNow
-        };
-        if (t.Id > 0) h.FinanceiroId = t.Id;
-        db.HistoricosFinanceiros.Add(h);
-    }
+    private void Historico(Titulo t, Usuario? usuario, string acao, string? detalhes) =>
+        HistoricoTitulo.Registrar(db, t, usuario, acao, detalhes);
 
     private async Task<Resultado> SalvarComVersaoAsync(Titulo t, CancellationToken ct)
     {
@@ -659,4 +604,19 @@ public class FinanceiroService(ApplicationDbContext db, ITenantContext tenant, S
     }
 
     private static string? Vazio(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+}
+
+/// <summary>Trilha de alterações de um título, compartilhada pelos serviços do financeiro.</summary>
+public static class HistoricoTitulo
+{
+    public static void Registrar(ApplicationDbContext db, Titulo t, Usuario? usuario, string acao, string? detalhes)
+    {
+        var h = new HistoricoFinanceiro
+        {
+            Financeiro = t, Acao = acao, UsuarioId = usuario?.Id, UsuarioNome = usuario?.NomeCompleto,
+            Detalhes = detalhes is { Length: > 4000 } ? detalhes[..4000] : detalhes, Quando = DateTime.UtcNow
+        };
+        if (t.Id > 0) h.FinanceiroId = t.Id;
+        db.HistoricosFinanceiros.Add(h);
+    }
 }

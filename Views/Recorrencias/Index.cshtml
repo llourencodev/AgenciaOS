@@ -1,0 +1,81 @@
+@model List<AgenciaOS.Models.RecorrenciaFinanceira>
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@inject AcessoFinanceiro Acesso
+@{
+    ViewData["Title"] = "Recorrências";
+    var perms = await Acesso.PermissoesAsync(User);
+    var proximos = ViewData["Proximos"] as Dictionary<int, DateTime> ?? [];
+    var tipo = ViewData["Tipo"] as TipoFinanceiro?;
+    var situacao = (string)ViewData["Situacao"]!;
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-arrow-repeat me-2 text-primary"></i>Receitas e despesas recorrentes</h1>
+        <p>Cada recorrência gera um lançamento por competência, @RecorrenciaService.HorizonteMeses meses antes, sem duplicar.</p>
+    </div>
+    @if (perms.Contains(PermissoesFinanceiras.Lancar))
+    {
+        <div class="d-flex gap-2">
+            <a asp-action="Form" asp-route-tipo="Entrada" class="btn btn-success"><i class="bi bi-plus-lg me-1"></i> Receita recorrente</a>
+            <a asp-action="Form" asp-route-tipo="Saida" class="btn btn-danger"><i class="bi bi-plus-lg me-1"></i> Despesa recorrente</a>
+        </div>
+    }
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-6"><div class="card text-center py-3" style="border-top:3px solid var(--success);"><div class="fw-800 fs-5 text-success">@Dinheiro.Formatar((decimal)ViewData["MensalReceber"]!)</div><div class="text-muted small">Receitas mensais ativas</div></div></div>
+    <div class="col-md-6"><div class="card text-center py-3" style="border-top:3px solid #ef4444;"><div class="fw-800 fs-5 text-danger">@Dinheiro.Formatar((decimal)ViewData["MensalPagar"]!)</div><div class="text-muted small">Despesas mensais ativas</div></div></div>
+</div>
+
+<form method="get" asp-action="Index" class="filter-bar">
+    <select name="tipo" class="form-select form-select-sm" style="width:180px;">
+        <option value="">Receitas e despesas</option>
+        <option value="Entrada" selected="@(tipo == TipoFinanceiro.Entrada)">Só receitas</option>
+        <option value="Saida" selected="@(tipo == TipoFinanceiro.Saida)">Só despesas</option>
+    </select>
+    <select name="situacao" class="form-select form-select-sm" style="width:160px;">
+        <option value="ativas" selected="@(situacao == "ativas")">Ativas</option>
+        <option value="encerradas" selected="@(situacao == "encerradas")">Encerradas</option>
+        <option value="todas" selected="@(situacao == "todas")">Todas</option>
+    </select>
+    <button class="btn btn-primary btn-sm px-3"><i class="bi bi-funnel me-1"></i>Filtrar</button>
+</form>
+
+<div class="card">
+    @if (Model.Any())
+    {
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle">
+                <thead><tr><th>Descrição</th><th>@("Cliente / fornecedor")</th><th>Frequência</th><th>Vigência</th><th>Próximo vencimento</th><th class="text-end">Valor</th><th>Situação</th></tr></thead>
+                <tbody>
+                    @foreach (var r in Model)
+                    {
+                        var receita = r.Tipo == TipoFinanceiro.Entrada;
+                        <tr class="@(r.Ativa ? "" : "text-muted")">
+                            <td>
+                                <i class="bi @(receita ? "bi-arrow-down-circle text-success" : "bi-arrow-up-circle text-danger") me-1"></i>
+                                <a asp-action="Detalhes" asp-route-id="@r.Id" class="fw-600 text-reset">@r.Descricao</a>
+                                <div class="text-xs text-muted">@r.CategoriaFinanceira?.Nome</div>
+                            </td>
+                            <td class="text-sm">@(receita ? r.Cliente?.NomeEmpresa ?? "—" : r.Fornecedor?.Nome ?? r.Cliente?.NomeEmpresa ?? "—")</td>
+                            <td class="text-sm">@r.Frequencia · dia @r.DiaVencimento</td>
+                            <td class="text-sm text-nowrap">@r.InicioCompetencia.ToString("MM/yyyy") a @(r.FimCompetencia?.ToString("MM/yyyy") ?? "sem término")</td>
+                            <td class="text-sm">@(proximos.TryGetValue(r.Id, out var p) ? p.ToString("dd/MM/yyyy") : "—")</td>
+                            <td class="text-end fw-700 text-nowrap text-@(receita ? "success" : "danger")">@Dinheiro.Formatar(r.Valor)</td>
+                            <td><span class="badge @(r.Ativa ? "bg-success" : "bg-secondary")">@(r.Ativa ? "Ativa" : "Encerrada")</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <div class="empty-state">
+            <i class="bi bi-arrow-repeat empty-state-icon text-primary"></i>
+            <h5>Nenhuma recorrência</h5>
+            <p>Cadastre mensalidades de clientes, assinaturas de ferramentas, aluguel e outras contas que se repetem.</p>
+        </div>
+    }
+</div>

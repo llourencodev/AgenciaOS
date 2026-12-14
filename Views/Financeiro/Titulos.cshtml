@@ -19,6 +19,8 @@
     var liquidadoTxt = receber ? "Recebido" : "Pago";
     var hoje = DataFinanceira.Hoje;
     var returnUrl = Context.Request.Path + Context.Request.QueryString;
+    var podeLote = perms.Contains(PermissoesFinanceiras.Baixar) && Model.Itens.Any(i => !i.Pago && !i.Cancelado);
+    var contasAtivas = contas.Where(c => c.Ativa).ToList();
 
     // Monta a URL atual trocando um parâmetro (paginação, ordenação, navegação de mês)
     string Link(params (string chave, string? valor)[] trocas)
@@ -121,6 +123,7 @@
                 <option value="ativos" selected="@(filtro.Status == "ativos")">Todos (sem cancelados)</option>
                 <option value="pendentes" selected="@(filtro.Status == "pendentes")">A @(receber ? "receber" : "pagar") (em aberto + vencidos)</option>
                 <option value="aberto" selected="@(filtro.Status == "aberto")">Em aberto (a vencer)</option>
+                <option value="parcial" selected="@(filtro.Status == "parcial")">Parcialmente @(receber ? "recebidos" : "pagos")</option>
                 <option value="vencido" selected="@(filtro.Status == "vencido")">Vencidos</option>
                 <option value="pago" selected="@(filtro.Status == "pago")">@liquidadoTxt</option>
                 <option value="cancelado" selected="@(filtro.Status == "cancelado")">Cancelados</option>
@@ -169,6 +172,7 @@
             <table class="table table-hover mb-0 align-middle">
                 <thead>
                     <tr>
+                        @if (podeLote) { <th style="width:32px;"><input type="checkbox" class="form-check-input" id="selTodos" title="Selecionar todos em aberto desta página" /></th> }
                         <th><a href="@Ordenar("vencimento")" class="text-reset text-decoration-none">Vencimento <i class="bi @Seta("vencimento")"></i></a></th>
                         <th><a href="@Ordenar("descricao")" class="text-reset text-decoration-none">Descrição <i class="bi @Seta("descricao")"></i></a></th>
                         <th>@(receber ? "Cliente" : "Fornecedor")</th>
@@ -184,6 +188,10 @@
                     {
                         var st = f.Status;
                         <tr class="@(st == StatusTitulo.Vencido ? "table-danger" : "") @(st == StatusTitulo.Cancelado ? "text-muted" : "")">
+                            @if (podeLote)
+                            {
+                                <td>@if (!f.Pago && !f.Cancelado) { <input type="checkbox" class="form-check-input sel-titulo" value="@f.Id" data-saldo="@f.SaldoAberto.ToString(System.Globalization.CultureInfo.InvariantCulture)" /> }</td>
+                            }
                             <td class="text-sm text-nowrap @(st == StatusTitulo.Vencido ? "text-danger fw-600" : "")">
                                 @f.DataVencimento.ToString("dd/MM/yyyy")
                                 @if (f.Pago && f.DataPagamento is { } dp) { <div class="text-xs text-muted">@liquidadoTxt @dp.ToString("dd/MM")</div> }
@@ -192,6 +200,7 @@
                                 <a asp-action="Detalhes" asp-route-id="@f.Id" class="fw-600 text-reset text-decoration-none @(st == StatusTitulo.Cancelado ? "text-decoration-line-through" : "")">@f.Descricao</a>
                                 <div class="d-flex gap-1 mt-1 flex-wrap">
                                     @if (f.ContaFixa) { <span class="badge text-xs" style="background:#6366f1;color:white;">Fixa</span> }
+                                    @if (f.RecorrenciaId != null) { <span class="badge text-xs" style="background:#6366f1;color:white;"><i class="bi bi-arrow-repeat"></i> Recorrente</span> }
                                     @if (f.Parcelado && f.DescricaoParcela != null) { <span class="badge text-xs bg-secondary">@f.DescricaoParcela</span> }
                                     @if (f.NumeroDocumento != null) { <span class="text-xs text-muted">Doc. @f.NumeroDocumento</span> }
                                 </div>
@@ -209,13 +218,16 @@
                                 @if (f.CentroCusto != null) { <div class="text-xs text-muted">@f.CentroCusto.Nome</div> }
                             </td>
                             <td class="text-sm text-nowrap">@f.DataCompetencia.ToString("MM/yyyy")</td>
-                            <td class="text-end fw-700 text-nowrap text-@cor">@Dinheiro.Formatar(f.ValorTotal)</td>
+                            <td class="text-end fw-700 text-nowrap text-@cor">
+                                @Dinheiro.Formatar(f.ValorTotal)
+                                @if (!f.Pago && !f.Cancelado && f.ValorPago > 0) { <div class="text-xs text-muted fw-normal">falta @Dinheiro.Formatar(f.SaldoAberto)</div> }
+                            </td>
                             <td><span class="badge @TextosFinanceiro.ClasseStatus(st)">@TextosFinanceiro.Status(st, f.Tipo)</span></td>
                             <td class="text-end text-nowrap">
                                 @if (!f.Pago && !f.Cancelado && perms.Contains(PermissoesFinanceiras.Baixar))
                                 {
                                     <button type="button" class="btn btn-xs btn-outline-@cor" data-bs-toggle="modal" data-bs-target="#baixaModal"
-                                            data-id="@f.Id" data-descricao="@f.Descricao" data-valor="@Dinheiro.Formatar(f.ValorTotal)" data-conta="@f.ContaBancariaId" data-forma="@f.FormaPagamento">
+                                            data-id="@f.Id" data-descricao="@f.Descricao" data-valor="@Dinheiro.Formatar(f.SaldoAberto)" data-saldo="@Dinheiro.Campo(f.SaldoAberto)" data-conta="@f.ContaBancariaId" data-forma="@f.FormaPagamento">
                                         <i class="bi bi-check2-circle"></i> @(receber ? "Receber" : "Pagar")
                                     </button>
                                 }
@@ -257,4 +269,83 @@
     }
 </div>
 
-@await Html.PartialAsync("_BaixaModal", new ViewDataDictionary(ViewData) { ["ReturnUrl"] = returnUrl, ["Receber"] = receber, ["Contas"] = contas.Where(c => c.Ativa).ToList() })
+@await Html.PartialAsync("_BaixaModal", new ViewDataDictionary(ViewData) { ["ReturnUrl"] = returnUrl, ["Receber"] = receber, ["Contas"] = contasAtivas })
+
+@if (podeLote)
+{
+    <!-- Barra da baixa em lote: aparece quando há títulos selecionados -->
+    <div id="barraLote" class="d-none position-fixed bottom-0 start-50 translate-middle-x mb-3 shadow rounded-3 bg-white border px-4 py-2 d-flex align-items-center gap-3" style="z-index:1040;">
+        <span class="text-sm"><strong id="loteQtd">0</strong> selecionado(s) · <strong id="loteTotal"></strong></span>
+        <button type="button" class="btn btn-sm btn-@cor" data-bs-toggle="modal" data-bs-target="#loteModal"><i class="bi bi-check2-all me-1"></i>@(receber ? "Receber" : "Pagar") selecionados</button>
+    </div>
+    <div class="modal fade" id="loteModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form method="post" asp-action="BaixarLote" id="loteForm">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="returnUrl" value="@returnUrl" />
+                    <input type="hidden" name="chave" id="loteChave" />
+                    <div id="loteIds"></div>
+                    <div class="modal-header"><h5 class="modal-title"><i class="bi bi-check2-all me-2 text-@cor"></i>Baixa em lote</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                    <div class="modal-body">
+                        <p class="text-sm">Liquida o saldo em aberto de <strong id="loteQtd2"></strong> lançamento(s), total <strong id="loteTotal2"></strong>, na mesma data e conta. Se algum não puder ser liquidado, nenhum é.</p>
+                        @if (contasAtivas.Count == 0)
+                        {
+                            <div class="alert alert-warning text-sm mb-0">Cadastre uma conta bancária antes. <a asp-controller="ContasBancarias" asp-action="Form">Cadastrar conta</a></div>
+                        }
+                        else
+                        {
+                            <div class="row g-3">
+                                <div class="col-6">
+                                    <label class="form-label">Data *</label>
+                                    <input type="date" name="data" class="form-control" value="@hoje.ToString("yyyy-MM-dd")" max="@hoje.ToString("yyyy-MM-dd")" required />
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label">Conta bancária *</label>
+                                    <select name="contaBancariaId" class="form-select" required>
+                                        <option value="">Selecione</option>
+                                        @foreach (var c in contasAtivas) { <option value="@c.Id">@c.Nome</option> }
+                                    </select>
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label">Forma</label>
+                                    <select name="forma" class="form-select">
+                                        <option value="">Manter a de cada lançamento</option>
+                                        @foreach (var fp in Enum.GetValues<MeioPagamento>()) { <option value="@fp">@TextosFinanceiro.Forma(fp)</option> }
+                                    </select>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                        @if (contasAtivas.Count > 0) { <button type="submit" class="btn btn-@cor px-4"><i class="bi bi-check-lg me-1"></i> Confirmar</button> }
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <script>
+    (() => {
+        const fmt = n => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        const sels = () => [...document.querySelectorAll('.sel-titulo:checked')];
+        function atualizar() {
+            const s = sels(), total = s.reduce((t, c) => t + parseFloat(c.dataset.saldo), 0);
+            document.getElementById('barraLote').classList.toggle('d-none', s.length === 0);
+            ['loteQtd', 'loteQtd2'].forEach(id => document.getElementById(id).textContent = s.length);
+            ['loteTotal', 'loteTotal2'].forEach(id => document.getElementById(id).textContent = fmt(total));
+        }
+        document.querySelectorAll('.sel-titulo').forEach(c => c.addEventListener('change', atualizar));
+        document.getElementById('selTodos')?.addEventListener('change', ev => {
+            document.querySelectorAll('.sel-titulo').forEach(c => c.checked = ev.target.checked); atualizar();
+        });
+        document.getElementById('loteModal').addEventListener('show.bs.modal', () => {
+            document.getElementById('loteChave').value = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '' + Math.random()).replace(/[-.]/g, '');
+            document.getElementById('loteIds').innerHTML = sels().map(c => `<input type="hidden" name="ids" value="${parseInt(c.value)}" />`).join('');
+        });
+        document.getElementById('loteForm').addEventListener('submit', ev => {
+            const b = ev.target.querySelector('button[type=submit]'); if (b) { b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Liquidando...'; }
+        });
+    })();
+    </script>
+}

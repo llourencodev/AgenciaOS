@@ -154,9 +154,21 @@
                         <span class="nav-icon ni-green"><i class="bi bi-arrow-down-circle-fill"></i></span>
                         <span class="nav-label">Contas a receber</span>
                     </a>
+                    <a asp-controller="FluxoCaixa" asp-action="Index" class="nav-link-item @(ctrl=="FluxoCaixa"?"active":"")">
+                        <span class="nav-icon ni-indigo"><i class="bi bi-graph-up-arrow"></i></span>
+                        <span class="nav-label">Fluxo de caixa</span>
+                    </a>
+                    <a asp-controller="Recorrencias" asp-action="Index" class="nav-link-item @(ctrl=="Recorrencias"?"active":"")">
+                        <span class="nav-icon ni-violet"><i class="bi bi-arrow-repeat"></i></span>
+                        <span class="nav-label">Recorrências</span>
+                    </a>
                     <a asp-controller="ContasBancarias" asp-action="Index" class="nav-link-item @(ctrl=="ContasBancarias"?"active":"")">
                         <span class="nav-icon ni-blue"><i class="bi bi-bank2"></i></span>
                         <span class="nav-label">Contas bancárias</span>
+                    </a>
+                    <a asp-controller="Transferencias" asp-action="Index" class="nav-link-item @(ctrl=="Transferencias"?"active":"")">
+                        <span class="nav-icon ni-blue"><i class="bi bi-arrow-left-right"></i></span>
+                        <span class="nav-label">Transferências</span>
                     </a>
                     <a asp-controller="CategoriasFinanceiras" asp-action="Index" class="nav-link-item @(ctrl=="CategoriasFinanceiras"?"active":"")">
                         <span class="nav-icon ni-slate"><i class="bi bi-diagram-3-fill"></i></span>

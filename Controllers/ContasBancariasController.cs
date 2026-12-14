@@ -9,26 +9,15 @@ namespace AgenciaOS.Controllers;
 
 [Authorize(Roles = "Admin,Equipe")]
 [PermissaoFinanceira(PermissoesFinanceiras.Visualizar)]
-public class ContasBancariasController(ApplicationDbContext db, FinanceiroService financeiro) : Controller
+public class ContasBancariasController(ApplicationDbContext db, CaixaService caixa) : Controller
 {
-    public async Task<IActionResult> Index(CancellationToken ct) => View(await financeiro.SaldosAsync(incluirInativas: true, ct));
+    public async Task<IActionResult> Index(CancellationToken ct) => View(await caixa.SaldosAsync(incluirInativas: true, ct));
 
-    /// <summary>Entradas e saídas realizadas na conta (títulos liquidados), mais recentes primeiro.</summary>
-    public async Task<IActionResult> Detalhes(int id, int pagina = 1, CancellationToken ct = default)
+    /// <summary>Extrato da conta: movimentações (pagamentos, recebimentos, transferências e estornos) com o saldo após cada uma.</summary>
+    public async Task<IActionResult> Detalhes(int id, DateTime? de, DateTime? ate, int pagina = 1, CancellationToken ct = default)
     {
-        var saldo = (await financeiro.SaldosAsync(true, ct)).FirstOrDefault(s => s.Conta.Id == id);
-        if (saldo == null) return NotFound();
-        var q = db.Financeiros.AsNoTracking().Include(f => f.Cliente).Include(f => f.Fornecedor).Include(f => f.CategoriaFinanceira)
-            .Where(f => f.ContaBancariaId == id && f.Pago && !f.Cancelado && f.DataPagamento >= saldo.Conta.DataSaldoInicial);
-        const int porPagina = 30;
-        var total = await q.CountAsync(ct);
-        var totalPaginas = Math.Max(1, (int)Math.Ceiling(total / (double)porPagina));
-        pagina = Math.Clamp(pagina, 1, totalPaginas);
-        ViewData["Movimentos"] = await q.OrderByDescending(f => f.DataPagamento).ThenByDescending(f => f.Id)
-            .Skip((pagina - 1) * porPagina).Take(porPagina).ToListAsync(ct);
-        ViewData["Pagina"] = pagina;
-        ViewData["TotalPaginas"] = totalPaginas;
-        return View(saldo);
+        var extrato = await caixa.ExtratoAsync(id, de, ate, pagina, ct);
+        return extrato == null ? NotFound() : View(extrato);
     }
 
     [HttpGet]
@@ -71,7 +60,7 @@ public class ContasBancariasController(ApplicationDbContext db, FinanceiroServic
             c = await db.ContasBancarias.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (c == null) return NotFound();
             // Saldo inicial e data mudam o saldo de tudo que já foi liquidado: só enquanto a conta não tem movimentação
-            var temMovimento = await db.Financeiros.AnyAsync(f => f.ContaBancariaId == id && f.Pago, ct);
+            var temMovimento = await caixa.ContaTemMovimentoAsync(id, ct);
             if (temMovimento && (c.SaldoInicial != dados.SaldoInicial || c.DataSaldoInicial != dados.DataSaldoInicial))
                 erros.Add("Esta conta já tem pagamentos/recebimentos: o saldo inicial e a data dele não podem mais ser alterados.");
         }

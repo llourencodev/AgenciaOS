@@ -1,0 +1,178 @@
+@model AgenciaOS.ViewModels.FluxoCaixa
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@using System.Text.Json
+@{
+    ViewData["Title"] = "Fluxo de caixa";
+    var f = Model.Filtro;
+    var contas = ViewData["Contas"] as List<ContaBancaria> ?? [];
+    var contaSel = contas.FirstOrDefault(c => c.Id == f.ContaBancariaId);
+    var hoje = DataFinanceira.Hoje;
+    string Det(DateTime ini, DateTime fim) => Url.Action("Detalhe", new { de = ini.ToString("yyyy-MM-dd"), ate = fim.ToString("yyyy-MM-dd"), contaBancariaId = f.ContaBancariaId })!;
+    var dados = new
+    {
+        rotulos = Model.Linhas.Select(l => l.Rotulo),
+        entradas = Model.Linhas.Select(l => l.EntradasRealizadas),
+        saidas = Model.Linhas.Select(l => -l.SaidasRealizadas),
+        entradasPrev = Model.Linhas.Select(l => l.EntradasPrevistas),
+        saidasPrev = Model.Linhas.Select(l => -l.SaidasPrevistas),
+        saldoReal = Model.Linhas.Select(l => l.SaldoRealizado),
+        saldoProj = Model.Linhas.Select(l => l.Fim >= hoje ? (decimal?)l.SaldoProjetado : null)
+    };
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-graph-up me-2 text-primary"></i>Fluxo de caixa</h1>
+        <p>@(contaSel?.Nome ?? "Todas as contas") · @f.De!.Value.ToString("dd/MM/yyyy") a @f.Ate!.Value.ToString("dd/MM/yyyy") · realizado pela data do dinheiro, previsto pelo vencimento</p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a asp-controller="Financeiro" asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-grid me-1"></i> Visão geral</a>
+        <a asp-controller="ContasBancarias" asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-bank me-1"></i> Contas</a>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="card text-center py-3 px-2" style="border-top:3px solid var(--primary);">
+            <div class="fw-800 fs-5 @(Model.SaldoHoje < 0 ? "text-danger" : "")" style="@(Model.SaldoHoje < 0 ? "" : "color:var(--primary);")">@Dinheiro.Formatar(Model.SaldoHoje)</div>
+            <div class="text-muted small">Saldo hoje (@hoje.ToString("dd/MM"))</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card text-center py-3 px-2" style="border-top:3px solid #8b5cf6;">
+            <div class="fw-800 fs-5 @(Model.SaldoFinalProjetado < 0 ? "text-danger" : "")" style="@(Model.SaldoFinalProjetado < 0 ? "" : "color:#8b5cf6;")">@Dinheiro.Formatar(Model.SaldoFinalProjetado)</div>
+            <div class="text-muted small">Saldo projetado em @f.Ate.Value.ToString("dd/MM/yyyy")</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <a asp-controller="Financeiro" asp-action="ContasReceber" asp-route-Status="vencido" asp-route-De="2000-01-01" asp-route-Ate="@hoje.AddDays(-1).ToString("yyyy-MM-dd")" class="text-decoration-none">
+            <div class="card text-center py-3 px-2" style="border-top:3px solid var(--warning);">
+                <div class="fw-800 fs-5 text-warning">@Dinheiro.Formatar(Model.VencidosReceber)</div>
+                <div class="text-muted small">A receber vencido · @Model.QtdVencidosReceber título(s)</div>
+            </div>
+        </a>
+    </div>
+    <div class="col-6 col-lg-3">
+        <a asp-controller="Financeiro" asp-action="ContasPagar" asp-route-Status="vencido" asp-route-De="2000-01-01" asp-route-Ate="@hoje.AddDays(-1).ToString("yyyy-MM-dd")" class="text-decoration-none">
+            <div class="card text-center py-3 px-2" style="border-top:3px solid #ef4444;">
+                <div class="fw-800 fs-5 text-danger">@Dinheiro.Formatar(Model.VencidosPagar)</div>
+                <div class="text-muted small">A pagar vencido · @Model.QtdVencidosPagar título(s)</div>
+            </div>
+        </a>
+    </div>
+</div>
+
+<form method="get" asp-action="Index" class="filter-bar">
+    <div>
+        <label class="form-label text-xs mb-1">Agrupar por</label>
+        <select name="Agrupamento" class="form-select form-select-sm">
+            <option value="dia" selected="@(f.Agrupamento == "dia")">Dia</option>
+            <option value="semana" selected="@(f.Agrupamento == "semana")">Semana</option>
+            <option value="mes" selected="@(f.Agrupamento == "mes")">Mês</option>
+        </select>
+    </div>
+    <div><label class="form-label text-xs mb-1">De</label><input type="date" name="De" value="@f.De.Value.ToString("yyyy-MM-dd")" class="form-control form-control-sm" /></div>
+    <div><label class="form-label text-xs mb-1">Até</label><input type="date" name="Ate" value="@f.Ate.Value.ToString("yyyy-MM-dd")" class="form-control form-control-sm" /></div>
+    <div>
+        <label class="form-label text-xs mb-1">Conta</label>
+        <select name="ContaBancariaId" class="form-select form-select-sm">
+            <option value="">Todas (consolidado)</option>
+            @foreach (var c in contas) { <option value="@c.Id" selected="@(f.ContaBancariaId == c.Id)">@c.Nome@(c.Ativa ? "" : " (inativa)")</option> }
+        </select>
+    </div>
+    <button class="btn btn-primary btn-sm px-3 align-self-end"><i class="bi bi-funnel me-1"></i>Atualizar</button>
+</form>
+
+<div class="card mb-4">
+    <div class="card-header"><span class="card-title">Entradas e saídas por período</span></div>
+    <div class="card-body"><div style="height:300px;"><canvas id="graficoFluxo"></canvas></div></div>
+</div>
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover mb-0 align-middle text-sm text-nowrap">
+            <thead>
+                <tr>
+                    <th rowspan="2" class="align-bottom">Período</th>
+                    <th colspan="3" class="text-center border-bottom-0">Realizado</th>
+                    <th colspan="2" class="text-center border-bottom-0">Previsto</th>
+                    <th colspan="2" class="text-center border-bottom-0">Saldo</th>
+                    <th rowspan="2"></th>
+                </tr>
+                <tr>
+                    <th class="text-end">Entradas</th>
+                    <th class="text-end">Saídas</th>
+                    <th class="text-end">Resultado</th>
+                    <th class="text-end">A receber</th>
+                    <th class="text-end">A pagar</th>
+                    <th class="text-end">Real</th>
+                    <th class="text-end">Projetado</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr class="text-muted"><td colspan="6">Saldo em @f.De.Value.AddDays(-1).ToString("dd/MM/yyyy")</td><td class="text-end">@Dinheiro.Formatar(Model.SaldoInicial)</td><td></td><td></td></tr>
+                @foreach (var l in Model.Linhas)
+                {
+                    <tr class="@(l.Atual ? "table-primary" : "")">
+                        <td class="fw-600 text-nowrap">@l.Rotulo @if (l.Atual) { <span class="badge bg-primary ms-1">hoje</span> }</td>
+                        <td class="text-end text-success">@(l.EntradasRealizadas == 0 ? "—" : Dinheiro.Formatar(l.EntradasRealizadas))</td>
+                        <td class="text-end text-danger">@(l.SaidasRealizadas == 0 ? "—" : Dinheiro.Formatar(l.SaidasRealizadas))</td>
+                        <td class="text-end fw-600 @(l.ResultadoRealizado < 0 ? "text-danger" : "")">@Dinheiro.Formatar(l.ResultadoRealizado)</td>
+                        <td class="text-end">@(l.EntradasPrevistas == 0 ? "—" : Dinheiro.Formatar(l.EntradasPrevistas))</td>
+                        <td class="text-end">@(l.SaidasPrevistas == 0 ? "—" : Dinheiro.Formatar(l.SaidasPrevistas))</td>
+                        <td class="text-end @(l.SaldoRealizado < 0 ? "text-danger" : "")">@(l.SaldoRealizado is { } sr ? Dinheiro.Formatar(sr) : "—")</td>
+                        <td class="text-end fw-700 @(l.SaldoProjetado < 0 ? "text-danger" : "")">@(l.Fim >= hoje ? Dinheiro.Formatar(l.SaldoProjetado) : "—")</td>
+                        <td class="text-end"><a href="@Det(l.Inicio, l.Fim)" class="btn btn-xs btn-outline-secondary" title="Detalhar"><i class="bi bi-list-ul"></i></a></td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot class="fw-700">
+                <tr>
+                    <td>Total</td>
+                    <td class="text-end text-success">@Dinheiro.Formatar(Model.TotalEntradasRealizadas)</td>
+                    <td class="text-end text-danger">@Dinheiro.Formatar(Model.TotalSaidasRealizadas)</td>
+                    <td class="text-end">@Dinheiro.Formatar(Model.TotalEntradasRealizadas - Model.TotalSaidasRealizadas)</td>
+                    <td class="text-end">@Dinheiro.Formatar(Model.TotalEntradasPrevistas)</td>
+                    <td class="text-end">@Dinheiro.Formatar(Model.TotalSaidasPrevistas)</td>
+                    <td colspan="3"></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+    <div class="card-footer text-xs text-muted">
+        Realizado: pagamentos e recebimentos pela data em que o dinheiro entrou ou saiu@(f.ContaBancariaId == null ? "; transferências entre contas não aparecem no consolidado, porque se anulam" : ", incluindo transferências desta conta").
+        Previsto: o que falta receber ou pagar dos lançamentos em aberto, pelo vencimento, mais as recorrências ainda não geradas.
+        Saldo projetado: saldo de hoje mais o previsto de hoje em diante. Lançamentos já vencidos e não pagos ficam fora da projeção e aparecem nos cartões acima.
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script>
+    (() => {
+        const d = @Html.Raw(JsonSerializer.Serialize(dados));
+        const el = document.getElementById('graficoFluxo');
+        if (!el || typeof Chart === 'undefined') return;
+        const brl = v => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        new Chart(el, {
+            data: {
+                labels: d.rotulos,
+                datasets: [
+                    { type: 'bar', label: 'Entradas realizadas', data: d.entradas, backgroundColor: '#22c55e', stack: 'real' },
+                    { type: 'bar', label: 'Saídas realizadas', data: d.saidas, backgroundColor: '#ef4444', stack: 'real' },
+                    { type: 'bar', label: 'A receber previsto', data: d.entradasPrev, backgroundColor: 'rgba(34,197,94,.3)', stack: 'prev' },
+                    { type: 'bar', label: 'A pagar previsto', data: d.saidasPrev, backgroundColor: 'rgba(239,68,68,.3)', stack: 'prev' },
+                    { type: 'line', label: 'Saldo realizado', data: d.saldoReal, borderColor: '#2563eb', backgroundColor: '#2563eb', tension: .25, spanGaps: false },
+                    { type: 'line', label: 'Saldo projetado', data: d.saldoProj, borderColor: '#8b5cf6', backgroundColor: '#8b5cf6', borderDash: [6, 4], tension: .25, spanGaps: false }
+                ]
+            },
+            options: {
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${brl(Math.abs(c.parsed.y))}` } } },
+                scales: { y: { ticks: { callback: v => brl(v) } } }
+            }
+        });
+    })();
+    </script>
+}

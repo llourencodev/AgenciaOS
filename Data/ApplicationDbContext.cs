@@ -44,6 +44,10 @@ public partial class ApplicationDbContext : IdentityDbContext<Usuario>, IDataPro
     public DbSet<ContaBancaria> ContasBancarias => Set<ContaBancaria>();
     public DbSet<HistoricoFinanceiro> HistoricosFinanceiros => Set<HistoricoFinanceiro>();
     public DbSet<AnexoFinanceiro> AnexosFinanceiros => Set<AnexoFinanceiro>();
+    public DbSet<LiquidacaoFinanceira> LiquidacoesFinanceiras => Set<LiquidacaoFinanceira>();
+    public DbSet<MovimentacaoBancaria> MovimentacoesBancarias => Set<MovimentacaoBancaria>();
+    public DbSet<TransferenciaBancaria> TransferenciasBancarias => Set<TransferenciaBancaria>();
+    public DbSet<RecorrenciaFinanceira> RecorrenciasFinanceiras => Set<RecorrenciaFinanceira>();
     public DbSet<Notificacao> Notificacoes => Set<Notificacao>();
     public DbSet<DataComemorativa> DatasComemorativas => Set<DataComemorativa>();
     public DbSet<Contrato> Contratos => Set<Contrato>();
@@ -159,6 +163,76 @@ public partial class ApplicationDbContext : IdentityDbContext<Usuario>, IDataPro
             e.HasIndex(f => new { f.AgenciaId, f.Tipo, f.DataVencimento });
             e.HasIndex(f => new { f.AgenciaId, f.Tipo, f.DataCompetencia });
             e.HasIndex(f => f.GrupoParcelamentoId);
+
+            // Operação financeira (Etapa 3)
+            e.Property(f => f.ValorPago).HasPrecision(18, 2);
+            e.HasOne(f => f.Recorrencia).WithMany(r => r.Titulos).HasForeignKey(f => f.RecorrenciaId).OnDelete(DeleteBehavior.Restrict);
+            // Uma recorrência gera no máximo um título por competência (geração idempotente)
+            e.HasIndex(f => new { f.RecorrenciaId, f.DataCompetencia }).IsUnique().HasFilter("\"RecorrenciaId\" IS NOT NULL");
+        });
+
+        builder.Entity<LiquidacaoFinanceira>(e =>
+        {
+            e.HasOne(l => l.Financeiro).WithMany(f => f.Liquidacoes).HasForeignKey(l => l.FinanceiroId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(l => l.ContaBancaria).WithMany().HasForeignKey(l => l.ContaBancariaId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(l => l.ValorPrincipal).HasPrecision(18, 2);
+            e.Property(l => l.Juros).HasPrecision(18, 2);
+            e.Property(l => l.Desconto).HasPrecision(18, 2);
+            e.Property(l => l.FormaPagamento).HasConversion<string>().HasMaxLength(30);
+            e.Property(l => l.Observacao).HasMaxLength(500);
+            e.Property(l => l.ChaveIdempotencia).HasMaxLength(80);
+            e.Property(l => l.MotivoEstorno).HasMaxLength(500);
+            e.Property(l => l.EstornadaPorId).HasMaxLength(450);
+            e.Property(l => l.CriadoPorId).HasMaxLength(450);
+            e.Property(l => l.CriadoPorNome).HasMaxLength(200);
+            e.HasIndex(l => new { l.AgenciaId, l.ChaveIdempotencia }).IsUnique();
+            e.HasIndex(l => new { l.AgenciaId, l.Data });
+            e.HasIndex(l => l.FinanceiroId);
+        });
+
+        builder.Entity<MovimentacaoBancaria>(e =>
+        {
+            e.HasOne(m => m.ContaBancaria).WithMany().HasForeignKey(m => m.ContaBancariaId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(m => m.Liquidacao).WithMany().HasForeignKey(m => m.LiquidacaoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(m => m.Transferencia).WithMany().HasForeignKey(m => m.TransferenciaId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(m => m.Valor).HasPrecision(18, 2);
+            e.Property(m => m.Tipo).HasConversion<string>().HasMaxLength(10);
+            e.Property(m => m.Origem).HasConversion<string>().HasMaxLength(30);
+            e.Property(m => m.Descricao).HasMaxLength(400);
+            e.HasIndex(m => new { m.AgenciaId, m.ContaBancariaId, m.Data });
+            e.HasIndex(m => new { m.AgenciaId, m.Data });
+        });
+
+        builder.Entity<TransferenciaBancaria>(e =>
+        {
+            e.HasOne(t => t.ContaOrigem).WithMany().HasForeignKey(t => t.ContaOrigemId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(t => t.ContaDestino).WithMany().HasForeignKey(t => t.ContaDestinoId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(t => t.Valor).HasPrecision(18, 2);
+            e.Property(t => t.Descricao).HasMaxLength(300);
+            e.Property(t => t.ChaveIdempotencia).HasMaxLength(80);
+            e.Property(t => t.MotivoEstorno).HasMaxLength(500);
+            e.Property(t => t.EstornadaPorId).HasMaxLength(450);
+            e.Property(t => t.CriadoPorId).HasMaxLength(450);
+            e.Property(t => t.CriadoPorNome).HasMaxLength(200);
+            e.HasIndex(t => new { t.AgenciaId, t.ChaveIdempotencia }).IsUnique();
+            e.HasIndex(t => new { t.AgenciaId, t.Data });
+        });
+
+        builder.Entity<RecorrenciaFinanceira>(e =>
+        {
+            e.Property(r => r.Descricao).HasMaxLength(300);
+            e.Property(r => r.Valor).HasPrecision(18, 2);
+            e.Property(r => r.FormaPagamento).HasConversion<string>().HasMaxLength(30);
+            e.Property(r => r.ResponsavelId).HasMaxLength(450);
+            e.Property(r => r.CriadoPorId).HasMaxLength(450);
+            e.Property(r => r.Observacoes).HasMaxLength(2000);
+            e.HasOne(r => r.CategoriaFinanceira).WithMany().HasForeignKey(r => r.CategoriaFinanceiraId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(r => r.CentroCusto).WithMany().HasForeignKey(r => r.CentroCustoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(r => r.Fornecedor).WithMany().HasForeignKey(r => r.FornecedorId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(r => r.ContaBancaria).WithMany().HasForeignKey(r => r.ContaBancariaId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(r => r.Cliente).WithMany().HasForeignKey(r => r.ClienteId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(r => r.Contrato).WithMany().HasForeignKey(r => r.ContratoId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(r => new { r.AgenciaId, r.Ativa });
         });
 
         builder.Entity<CategoriaFinanceira>(e =>

@@ -32,7 +32,7 @@ public class FornecedoresController(ApplicationDbContext db) : Controller
         ViewData["Totais"] = await db.Financeiros.AsNoTracking()
             .Where(f => f.FornecedorId != null && ids.Contains(f.FornecedorId.Value) && !f.Cancelado)
             .GroupBy(f => f.FornecedorId!.Value)
-            .Select(g => new { Id = g.Key, Aberto = g.Where(f => !f.Pago).Sum(f => f.Valor - f.Desconto + f.Juros), Pago = g.Where(f => f.Pago).Sum(f => f.Valor - f.Desconto + f.Juros) })
+            .Select(g => new { Id = g.Key, Aberto = g.Where(f => !f.Pago).Sum(f => f.Valor - f.Desconto + f.Juros - f.ValorPago), Pago = g.Sum(f => f.ValorPago) })
             .ToDictionaryAsync(x => x.Id, x => (x.Aberto, x.Pago), ct);
 
         ViewData["Busca"] = busca;

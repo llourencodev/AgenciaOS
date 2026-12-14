@@ -14,7 +14,8 @@ namespace AgenciaOS.Controllers;
 [Authorize(Roles = "Admin,Equipe")]
 [PermissaoFinanceira(PermissoesFinanceiras.Visualizar)]
 public class FinanceiroController(ApplicationDbContext db, UserManager<Usuario> userManager, ITenantContext tenant,
-    FinanceiroService financeiro, ServicoArquivos arquivos, ArmazenamentoOptions opcoesArmazenamento,
+    FinanceiroService financeiro, LiquidacaoService liquidacoes, CaixaService caixa,
+    ServicoArquivos arquivos, ArmazenamentoOptions opcoesArmazenamento,
     Services.Plataforma.AuditoriaService auditoria, ILogger<FinanceiroController> logger) : Controller
 {
     // ── Visão geral (indicadores completos chegam na Etapa 4) ─────────
@@ -29,11 +30,10 @@ public class FinanceiroController(ApplicationDbContext db, UserManager<Usuario> 
         var fim = inicio.AddMonths(1);
 
         var ativos = db.Financeiros.Where(f => !f.Cancelado);
-        // Realizado: pela data em que o dinheiro entrou/saiu
-        var realizados = ativos.Where(f => f.Pago && f.DataPagamento >= inicio && f.DataPagamento < fim);
-        var receita = await realizados.Where(f => f.Tipo == TipoFinanceiro.Entrada).SumAsync(f => f.Valor - f.Desconto + f.Juros, ct);
-        var despesa = await realizados.Where(f => f.Tipo == TipoFinanceiro.Saida).SumAsync(f => f.Valor - f.Desconto + f.Juros, ct);
-        // Em aberto: pela data de vencimento (previsão)
+        // Realizado: cada pagamento/recebimento (inclusive parcial) pela data em que o dinheiro entrou/saiu
+        var receita = await LiquidacaoService.RealizadoNoPeriodo(db, inicio, fim, TipoFinanceiro.Entrada).SumAsync(ct);
+        var despesa = await LiquidacaoService.RealizadoNoPeriodo(db, inicio, fim, TipoFinanceiro.Saida).SumAsync(ct);
+        // Em aberto: o que falta, pela data de vencimento (previsão)
         var abertos = ativos.Where(f => !f.Pago && f.DataVencimento >= inicio && f.DataVencimento < fim);
 
         ViewData["Mes"] = m;
@@ -41,9 +41,9 @@ public class FinanceiroController(ApplicationDbContext db, UserManager<Usuario> 
         ViewData["Receita"] = receita;
         ViewData["Despesa"] = despesa;
         ViewData["Lucro"] = receita - despesa;
-        ViewData["AReceber"] = await abertos.Where(f => f.Tipo == TipoFinanceiro.Entrada).SumAsync(f => f.Valor - f.Desconto + f.Juros, ct);
-        ViewData["APagar"] = await abertos.Where(f => f.Tipo == TipoFinanceiro.Saida).SumAsync(f => f.Valor - f.Desconto + f.Juros, ct);
-        ViewData["Saldos"] = await financeiro.SaldosAsync(incluirInativas: false, ct);
+        ViewData["AReceber"] = await abertos.Where(f => f.Tipo == TipoFinanceiro.Entrada).SumAsync(f => f.Valor - f.Desconto + f.Juros - f.ValorPago, ct);
+        ViewData["APagar"] = await abertos.Where(f => f.Tipo == TipoFinanceiro.Saida).SumAsync(f => f.Valor - f.Desconto + f.Juros - f.ValorPago, ct);
+        ViewData["Saldos"] = await caixa.SaldosAsync(incluirInativas: false, ct);
         return View();
     }
 
@@ -80,6 +80,12 @@ public class FinanceiroController(ApplicationDbContext db, UserManager<Usuario> 
         var t = await financeiro.ObterAsync(id, ct);
         if (t == null) return NotFound();
         ViewData["Contas"] = await db.ContasBancarias.Where(c => c.Ativa).OrderBy(c => c.Nome).ToListAsync(ct);
+        if (t.GrupoParcelamentoId is { } grupo)
+            ViewData["Serie"] = await db.Financeiros.AsNoTracking().Where(f => f.GrupoParcelamentoId == grupo)
+                .OrderBy(f => f.DataVencimento).ThenBy(f => f.ParcelaAtual).Take(150).ToListAsync(ct);
+        else if (t.RecorrenciaId is { } rec)
+            ViewData["Serie"] = await db.Financeiros.AsNoTracking().Where(f => f.RecorrenciaId == rec)
+                .OrderByDescending(f => f.DataCompetencia).Take(24).ToListAsync(ct);
         return View(t);
     }
 
@@ -115,7 +121,7 @@ public class FinanceiroController(ApplicationDbContext db, UserManager<Usuario> 
             FormaPagamento = t.FormaPagamento, NumeroDocumento = t.NumeroDocumento, ResponsavelId = t.ResponsavelId,
             Observacoes = t.Observacoes
         };
-        ViewData["Pago"] = t.Pago;
+        ViewData["Pago"] = t.Pago || t.ValorPago > 0;
         await CarregarListasAsync(t.Tipo, t, ct);
         return View("Lancamento", form);
     }
@@ -138,6 +144,11 @@ public class FinanceiroController(ApplicationDbContext db, UserManager<Usuario> 
             return View("Lancamento", form);
         }
         var n = r.Titulos!.Count;
+        if (r.RecorrenciaId is { } recId)
+        {
+            TempData["Sucesso"] = $"Recorrência criada. {n} lançamento{(n == 1 ? "" : "s")} já gerado{(n == 1 ? "" : "s")}; os próximos são gerados automaticamente, {RecorrenciaService.HorizonteMeses} meses antes.";
+            return RedirectToAction("Detalhes", "Recorrencias", new { id = recId });
+        }
         TempData["Sucesso"] = n > 1 ? $"{n} lançamentos criados." : "Lançamento criado.";
         return n == 1 ? RedirectToAction(nameof(Detalhes), new { id = r.Titulos[0].Id }) : RedirectToLista(form.Tipo);
     }
@@ -154,7 +165,7 @@ public class FinanceiroController(ApplicationDbContext db, UserManager<Usuario> 
             var atual = await db.Financeiros.AsNoTracking().FirstOrDefaultAsync(f => f.Id == form.Id, ct);
             if (atual == null) return NotFound();
             ViewData["Erro"] = r.Erro;
-            ViewData["Pago"] = atual.Pago;
+            ViewData["Pago"] = atual.Pago || atual.ValorPago > 0;
             form.Tipo = atual.Tipo;
             await CarregarListasAsync(atual.Tipo, atual, ct);
             return View("Lancamento", form);
@@ -166,22 +177,64 @@ public class FinanceiroController(ApplicationDbContext db, UserManager<Usuario> 
     [HttpPost]
     [ValidateAntiForgeryToken]
     [PermissaoFinanceira(PermissoesFinanceiras.Baixar)]
-    public async Task<IActionResult> Baixar(int id, DateTime? data, int? contaBancariaId, MeioPagamento? forma, string? returnUrl, CancellationToken ct)
+    public async Task<IActionResult> Baixar(int id, DateTime? data, int? contaBancariaId, MeioPagamento? forma, string? valor, string? juros,
+        string? desconto, string? observacao, string? chave, string? returnUrl, CancellationToken ct)
     {
-        var r = contaBancariaId is not { } conta
-            ? FinanceiroService.Resultado.Falha("Selecione a conta bancária.")
-            : await financeiro.BaixarAsync(id, data ?? DataFinanceira.Hoje, conta, forma, await userManager.GetUserAsync(User), ct);
-        Avisar(r, "Baixa registrada.");
+        LiquidacaoService.Resultado r;
+        decimal? pago = null; decimal j = 0, d = 0;
+        if (contaBancariaId is not { } conta) r = LiquidacaoService.Resultado.Falha("Selecione a conta bancária.");
+        else if (!string.IsNullOrWhiteSpace(valor) && !Dinheiro.TryParse(valor, out var vp)) r = LiquidacaoService.Resultado.Falha("Valor inválido.");
+        else if (!string.IsNullOrWhiteSpace(juros) && !Dinheiro.TryParse(juros, out j)) r = LiquidacaoService.Resultado.Falha("Juros inválidos.");
+        else if (!string.IsNullOrWhiteSpace(desconto) && !Dinheiro.TryParse(desconto, out d)) r = LiquidacaoService.Resultado.Falha("Desconto inválido.");
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(valor) && Dinheiro.TryParse(valor, out var v)) pago = v;
+            r = await liquidacoes.LiquidarAsync(new LiquidacaoService.Pedido(id, data ?? DataFinanceira.Hoje, conta, forma, pago, j, d, observacao, chave),
+                await userManager.GetUserAsync(User), ct);
+        }
+        if (r.Ok) TempData["Sucesso"] = r.JaProcessado ? "Este pagamento/recebimento já tinha sido registrado." : "Baixa registrada.";
+        else TempData["Erro"] = r.Erro;
         return Voltar(returnUrl, id);
     }
 
+    /// <summary>Baixa em lote: liquida o saldo de todos os títulos selecionados (tudo ou nada).</summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [PermissaoFinanceira(PermissoesFinanceiras.Baixar)]
+    public async Task<IActionResult> BaixarLote(int[]? ids, DateTime? data, int? contaBancariaId, MeioPagamento? forma, string? chave, string? returnUrl, CancellationToken ct)
+    {
+        var r = contaBancariaId is not { } conta
+            ? LiquidacaoService.Resultado.Falha("Selecione a conta bancária.")
+            : await liquidacoes.LiquidarLoteAsync(ids ?? [], data ?? DataFinanceira.Hoje, conta, forma, chave, await userManager.GetUserAsync(User), ct);
+        if (r.Ok) TempData["Sucesso"] = r.JaProcessado ? "Esta baixa em lote já tinha sido registrada." : $"{r.Quantidade} lançamento{(r.Quantidade == 1 ? "" : "s")} liquidado{(r.Quantidade == 1 ? "" : "s")}.";
+        else TempData["Erro"] = r.Erro;
+        return !string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl) ? LocalRedirect(returnUrl) : RedirectToAction(nameof(ContasReceber));
+    }
+
+    /// <summary>Estorna todos os pagamentos/recebimentos do título.</summary>
     [HttpPost]
     [ValidateAntiForgeryToken]
     [PermissaoFinanceira(PermissoesFinanceiras.CancelarEstornar)]
     public async Task<IActionResult> EstornarBaixa(int id, string? motivo, string? returnUrl, CancellationToken ct)
     {
-        Avisar(await financeiro.EstornarBaixaAsync(id, motivo, await userManager.GetUserAsync(User), ct), "Baixa estornada. O lançamento voltou a ficar em aberto.");
+        var r = await liquidacoes.EstornarTodasAsync(id, motivo, await userManager.GetUserAsync(User), ct);
+        if (r.Ok) TempData["Sucesso"] = "Baixa estornada. O lançamento voltou a ficar em aberto.";
+        else TempData["Erro"] = r.Erro;
         return Voltar(returnUrl, id);
+    }
+
+    /// <summary>Estorna um pagamento/recebimento específico (ex.: uma parcela de um pagamento parcial).</summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [PermissaoFinanceira(PermissoesFinanceiras.CancelarEstornar)]
+    public async Task<IActionResult> EstornarLiquidacao(int id, string? motivo, CancellationToken ct)
+    {
+        var tituloId = await db.LiquidacoesFinanceiras.Where(l => l.Id == id).Select(l => (int?)l.FinanceiroId).FirstOrDefaultAsync(ct);
+        if (tituloId == null) return NotFound();
+        var r = await liquidacoes.EstornarAsync(id, motivo, await userManager.GetUserAsync(User), ct);
+        if (r.Ok) TempData["Sucesso"] = "Pagamento/recebimento estornado. O valor voltou para o saldo em aberto.";
+        else TempData["Erro"] = r.Erro;
+        return RedirectToAction(nameof(Detalhes), new { id = tituloId });
     }
 
     [HttpPost]
@@ -277,13 +330,19 @@ public class FinanceiroController(ApplicationDbContext db, UserManager<Usuario> 
         var inicio = DataFinanceira.InicioMes(ano.Value, 1);
         var fim = inicio.AddYears(1);
 
-        // Realizado: pela data de pagamento/recebimento. Pendente: pelo vencimento.
-        var realizados = await db.Financeiros.AsNoTracking().Include(f => f.Cliente).Include(f => f.CategoriaFinanceira)
-            .Where(f => !f.Cancelado && f.Pago && f.DataPagamento >= inicio && f.DataPagamento < fim)
+        // Realizado: cada pagamento/recebimento (inclusive parcial) pela data dele. Pendente: o que falta, pelo vencimento.
+        var realizados = await db.LiquidacoesFinanceiras.AsNoTracking()
+            .Where(l => !l.Estornada && l.Data >= inicio && l.Data < fim)
+            .Select(l => new
+            {
+                l.Data, l.Financeiro!.Tipo, ValorTotal = l.ValorPrincipal + l.Juros - l.Desconto,
+                Cliente = l.Financeiro.Cliente != null ? l.Financeiro.Cliente.NomeEmpresa : null,
+                Categoria = l.Financeiro.CategoriaFinanceira != null ? l.Financeiro.CategoriaFinanceira.Nome : null
+            })
             .ToListAsync(ct);
         var pendentes = await db.Financeiros.AsNoTracking()
             .Where(f => !f.Cancelado && !f.Pago && f.DataVencimento >= inicio && f.DataVencimento < fim)
-            .Select(f => new { f.DataVencimento, Valor = f.Valor - f.Desconto + f.Juros })
+            .Select(f => new { f.DataVencimento, Valor = f.Valor - f.Desconto + f.Juros - f.ValorPago })
             .ToListAsync(ct);
 
         var cultura = DataFinanceira.PtBr;
@@ -291,21 +350,21 @@ public class FinanceiroController(ApplicationDbContext db, UserManager<Usuario> 
         {
             Mes = m,
             NomeMes = new DateTime(ano.Value, m, 1).ToString("MMM", cultura),
-            Receita = realizados.Where(f => f.DataPagamento!.Value.Month == m && f.Tipo == TipoFinanceiro.Entrada).Sum(f => f.ValorTotal),
-            Despesa = realizados.Where(f => f.DataPagamento!.Value.Month == m && f.Tipo == TipoFinanceiro.Saida).Sum(f => f.ValorTotal),
+            Receita = realizados.Where(f => f.Data.Month == m && f.Tipo == TipoFinanceiro.Entrada).Sum(f => f.ValorTotal),
+            Despesa = realizados.Where(f => f.Data.Month == m && f.Tipo == TipoFinanceiro.Saida).Sum(f => f.ValorTotal),
             Pendente = pendentes.Where(f => f.DataVencimento.Month == m).Sum(f => f.Valor),
         }).ToList();
 
         var porCliente = realizados
             .Where(f => f.Cliente != null && f.Tipo == TipoFinanceiro.Entrada)
-            .GroupBy(f => f.Cliente!.NomeEmpresa)
+            .GroupBy(f => f.Cliente!)
             .Select(g => new { Cliente = g.Key, Total = g.Sum(f => f.ValorTotal) })
             .OrderByDescending(g => g.Total)
             .Take(10)
             .ToList();
 
         var porCategoria = realizados
-            .GroupBy(f => new { Nome = f.CategoriaFinanceira?.Nome ?? "Sem categoria", f.Tipo })
+            .GroupBy(f => new { Nome = f.Categoria ?? "Sem categoria", f.Tipo })
             .Select(g => new { Categoria = g.Key.Nome, Total = g.Sum(f => f.ValorTotal), Tipo = g.Key.Tipo })
             .OrderByDescending(g => g.Total)
             .ToList();
