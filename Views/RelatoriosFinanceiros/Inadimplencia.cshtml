@@ -1,0 +1,68 @@
+@model AgenciaOS.Services.Financeiro.TabelaRelatorio
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@{
+    ViewData["Title"] = "Inadimplência";
+    var tipo = (TipoFinanceiro)ViewData["Tipo"]!;
+    var clienteId = ViewData["ClienteId"] as int?;
+    var faixa = ViewData["Faixa"] as string;
+    var clientes = ViewData["Clientes"] as List<Cliente> ?? [];
+    var resumo = Model.Resumos.FirstOrDefault();
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-exclamation-triangle me-2 text-warning"></i>@Model.Titulo</h1>
+        <p>@Model.Subtitulo</p>
+    </div>
+    <div class="d-flex gap-2 align-items-center">
+        <a asp-action="Index" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Relatórios</a>
+        <partial name="_BotoesExportar" model="@("/RelatoriosFinanceiros/Inadimplencia")" />
+    </div>
+</div>
+
+@if (resumo != null)
+{
+    var cores = new[] { "#f59e0b", "#f97316", "#ef4444", "#991b1b" };
+    <div class="row g-3 mb-3">
+        @for (var i = 0; i < resumo.Linhas.Count && i < 4; i++)
+        {
+            var l = resumo.Linhas[i].Valores;
+            var nome = (string)l[0]!;
+            var ativo = faixa == nome;
+            <div class="col-6 col-lg-3">
+                <a asp-action="Inadimplencia" asp-route-tipo="@tipo" asp-route-clienteId="@clienteId" asp-route-faixa="@(ativo ? null : nome)"
+                   class="card text-center py-3 px-2 h-100 text-decoration-none text-reset @(ativo ? "border-primary" : "")" style="border-top:3px solid @cores[i];">
+                    <div class="fw-800 fs-5" style="color:@cores[i];">@Dinheiro.Formatar((decimal)l[2]!)</div>
+                    <div class="text-muted small">@nome · @l[1] título(s)@(ativo ? " · filtrando" : "")</div>
+                </a>
+            </div>
+        }
+    </div>
+}
+
+<form method="get" class="filter-bar flex-wrap align-items-end">
+    <div>
+        <label class="form-label text-xs mb-1">Tipo</label>
+        <select name="tipo" class="form-select form-select-sm">
+            <option value="Entrada" selected="@(tipo == TipoFinanceiro.Entrada)">Contas a receber</option>
+            <option value="Saida" selected="@(tipo == TipoFinanceiro.Saida)">Contas a pagar</option>
+        </select>
+    </div>
+    <div>
+        <label class="form-label text-xs mb-1">Cliente</label>
+        <select name="clienteId" class="form-select form-select-sm" style="max-width:220px;">
+            <option value="">Todos</option>
+            @foreach (var c in clientes) { <option value="@c.Id" selected="@(clienteId == c.Id)">@c.NomeEmpresa</option> }
+        </select>
+    </div>
+    <div>
+        <label class="form-label text-xs mb-1">Faixa de atraso</label>
+        <select name="faixa" class="form-select form-select-sm">
+            <option value="">Todas</option>
+            @foreach (var fx in RelatoriosFinanceirosService.Faixas) { <option value="@fx.Nome" selected="@(faixa == fx.Nome)">@fx.Nome</option> }
+        </select>
+    </div>
+    <button class="btn btn-primary btn-sm px-3"><i class="bi bi-funnel me-1"></i>Aplicar</button>
+</form>
+
+<partial name="_Tabela" model="Model" />

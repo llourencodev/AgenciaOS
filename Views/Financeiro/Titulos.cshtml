@@ -48,6 +48,7 @@
         <p>@(char.ToUpper(Periodo()[0]) + Periodo()[1..]) · por data de @NomeBase() · @Model.Total lançamento@(Model.Total == 1 ? "" : "s")</p>
     </div>
     <div class="d-flex gap-2 flex-wrap">
+        <partial name="_BotoesExportar" model="@($"/RelatoriosFinanceiros/Titulos?Tipo={filtro.Tipo}")" />
         <a asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-grid me-1"></i> Visão geral</a>
         <a asp-action="@(receber ? "ContasPagar" : "ContasReceber")" class="btn btn-outline-secondary">
             <i class="bi @(receber ? "bi-arrow-up-circle text-danger" : "bi-arrow-down-circle text-success") me-1"></i> @(receber ? "Contas a pagar" : "Contas a receber")

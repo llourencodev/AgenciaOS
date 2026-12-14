@@ -59,7 +59,7 @@ public class CaixaService(ApplicationDbContext db, RecorrenciaService recorrenci
 
     // ── Extrato ───────────────────────────────────────────────────────
 
-    public async Task<ExtratoConta?> ExtratoAsync(int contaId, DateTime? de, DateTime? ate, int pagina, CancellationToken ct = default)
+    public async Task<ExtratoConta?> ExtratoAsync(int contaId, DateTime? de, DateTime? ate, int pagina, CancellationToken ct = default, int porPagina = 50)
     {
         var saldo = (await SaldosAsync(true, ct)).FirstOrDefault(s => s.Conta.Id == contaId);
         if (saldo == null) return null;
@@ -70,7 +70,7 @@ public class CaixaService(ApplicationDbContext db, RecorrenciaService recorrenci
         if (fim < ini) fim = ini;
 
         var q = Validas().Where(m => m.ContaBancariaId == contaId && m.Data >= ini && m.Data <= fim);
-        const int porPagina = 50;
+        porPagina = Math.Clamp(porPagina, 10, 20000);
         var total = await q.CountAsync(ct);
         var paginas = Math.Max(1, (int)Math.Ceiling(total / (double)porPagina));
         pagina = Math.Clamp(pagina, 1, paginas);

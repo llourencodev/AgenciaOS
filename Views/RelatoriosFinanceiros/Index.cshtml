@@ -1,0 +1,108 @@
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@{
+    ViewData["Title"] = "Relatórios financeiros";
+    var hoje = DataFinanceira.Hoje;
+    var inicioMes = DataFinanceira.InicioMes(hoje.Year, hoje.Month);
+    var fimMes = inicioMes.AddMonths(1).AddDays(-1);
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-file-earmark-bar-graph me-2 text-primary"></i>Relatórios financeiros</h1>
+        <p>Escolha um relatório, confira na tela e baixe em Excel ou PDF com os mesmos filtros.</p>
+    </div>
+    <a asp-action="Integridade" class="btn btn-outline-secondary"><i class="bi bi-shield-check me-1"></i>Conferir integridade</a>
+</div>
+
+<h2 class="h6 text-muted text-uppercase fw-700 mb-2" style="letter-spacing:.08em;">Operacionais</h2>
+<div class="row g-3 mb-4">
+    <div class="col-md-6 col-xl-4">
+        <div class="card h-100 relatorio-card">
+            <div class="card-body">
+                <div class="d-flex align-items-center gap-2 mb-2"><span class="nav-icon ni-green"><i class="bi bi-arrow-down-circle-fill"></i></span><span class="fw-700">Contas a receber</span></div>
+                <p class="text-sm text-muted mb-3">Títulos com vencimento, competência, cliente, categoria, valor pago e em aberto.</p>
+                <a class="btn btn-sm btn-primary" asp-action="Titulos" asp-route-Tipo="Entrada" asp-route-De="@inicioMes.ToString("yyyy-MM-dd")" asp-route-Ate="@fimMes.ToString("yyyy-MM-dd")">Abrir</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <div class="card h-100 relatorio-card">
+            <div class="card-body">
+                <div class="d-flex align-items-center gap-2 mb-2"><span class="nav-icon ni-red"><i class="bi bi-arrow-up-circle-fill"></i></span><span class="fw-700">Contas a pagar</span></div>
+                <p class="text-sm text-muted mb-3">Despesas por vencimento, competência ou pagamento, com fornecedor, centro de custo e projeto.</p>
+                <a class="btn btn-sm btn-primary" asp-action="Titulos" asp-route-Tipo="Saida" asp-route-De="@inicioMes.ToString("yyyy-MM-dd")" asp-route-Ate="@fimMes.ToString("yyyy-MM-dd")">Abrir</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <div class="card h-100 relatorio-card">
+            <div class="card-body">
+                <div class="d-flex align-items-center gap-2 mb-2"><span class="nav-icon ni-blue"><i class="bi bi-cash-coin"></i></span><span class="fw-700">Recebimentos e pagamentos</span></div>
+                <p class="text-sm text-muted mb-3">O que entrou e saiu de fato, pela data do pagamento, com juros, descontos, conta e forma.</p>
+                <a class="btn btn-sm btn-primary" asp-action="Liquidacoes">Abrir</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <div class="card h-100 relatorio-card">
+            <div class="card-body">
+                <div class="d-flex align-items-center gap-2 mb-2"><span class="nav-icon ni-amber"><i class="bi bi-exclamation-triangle-fill"></i></span><span class="fw-700">Inadimplência</span></div>
+                <p class="text-sm text-muted mb-3">Recebíveis vencidos por faixa de atraso (1–30, 31–60, 61–90, mais de 90 dias) e maiores devedores.</p>
+                <a class="btn btn-sm btn-primary" asp-action="Inadimplencia">Abrir</a>
+                <a class="btn btn-sm btn-outline-secondary ms-1" asp-action="Inadimplencia" asp-route-tipo="Saida">Contas a pagar vencidas</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <div class="card h-100 relatorio-card">
+            <div class="card-body">
+                <div class="d-flex align-items-center gap-2 mb-2"><span class="nav-icon ni-violet"><i class="bi bi-percent"></i></span><span class="fw-700">Comissões</span></div>
+                <p class="text-sm text-muted mb-3">Comissões por colaborador e situação. Exporte pela tela de comissões, com os filtros dela.</p>
+                <a class="btn btn-sm btn-primary" asp-controller="Comissoes" asp-action="Index" asp-route-status="todas">Abrir</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <div class="card h-100 relatorio-card">
+            <div class="card-body">
+                <div class="d-flex align-items-center gap-2 mb-2"><span class="nav-icon ni-blue"><i class="bi bi-bank2"></i></span><span class="fw-700">Extrato de conta</span></div>
+                <p class="text-sm text-muted mb-3">Movimentações de uma conta bancária com saldo linha a linha.</p>
+                <div class="d-flex gap-1 flex-wrap">
+                    @foreach (var c in (ViewData["Contas"] as List<ContaBancaria> ?? []).Where(c => c.Ativa).Take(6))
+                    {
+                        <a class="btn btn-sm btn-outline-primary" asp-controller="ContasBancarias" asp-action="Detalhes" asp-route-id="@c.Id">@c.Nome</a>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<h2 class="h6 text-muted text-uppercase fw-700 mb-2" style="letter-spacing:.08em;">Gerenciais</h2>
+<div class="row g-3 mb-4">
+    <div class="col-md-6 col-xl-3">
+        <a asp-controller="Dre" asp-action="Index" class="card h-100 relatorio-card text-decoration-none text-reset"><div class="card-body">
+            <div class="d-flex align-items-center gap-2 mb-2"><span class="nav-icon ni-green"><i class="bi bi-table"></i></span><span class="fw-700">DRE gerencial</span></div>
+            <p class="text-sm text-muted mb-0">Competência ou caixa, mês a mês, com margem.</p>
+        </div></a>
+    </div>
+    <div class="col-md-6 col-xl-3">
+        <a asp-controller="FluxoCaixa" asp-action="Index" class="card h-100 relatorio-card text-decoration-none text-reset"><div class="card-body">
+            <div class="d-flex align-items-center gap-2 mb-2"><span class="nav-icon ni-indigo"><i class="bi bi-graph-up-arrow"></i></span><span class="fw-700">Fluxo de caixa</span></div>
+            <p class="text-sm text-muted mb-0">Realizado e previsto, com saldo projetado.</p>
+        </div></a>
+    </div>
+    <div class="col-md-6 col-xl-3">
+        <a asp-controller="Rentabilidade" asp-action="Index" class="card h-100 relatorio-card text-decoration-none text-reset"><div class="card-body">
+            <div class="d-flex align-items-center gap-2 mb-2"><span class="nav-icon ni-blue"><i class="bi bi-pie-chart-fill"></i></span><span class="fw-700">Rentabilidade</span></div>
+            <p class="text-sm text-muted mb-0">Por cliente e por projeto/campanha.</p>
+        </div></a>
+    </div>
+    <div class="col-md-6 col-xl-3">
+        <a asp-controller="Financeiro" asp-action="Relatorio" class="card h-100 relatorio-card text-decoration-none text-reset"><div class="card-body">
+            <div class="d-flex align-items-center gap-2 mb-2"><span class="nav-icon ni-slate"><i class="bi bi-calendar3"></i></span><span class="fw-700">Resumo anual</span></div>
+            <p class="text-sm text-muted mb-0">Realizado e pendente por mês e por categoria.</p>
+        </div></a>
+    </div>
+</div>
+<p class="text-xs text-muted">Nas telas gerenciais, os botões Excel e PDF ficam no topo e usam os filtros que estiverem aplicados.</p>

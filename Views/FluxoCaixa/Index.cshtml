@@ -26,6 +26,7 @@
         <p>@(contaSel?.Nome ?? "Todas as contas") · @f.De!.Value.ToString("dd/MM/yyyy") a @f.Ate!.Value.ToString("dd/MM/yyyy") · realizado pela data do dinheiro, previsto pelo vencimento</p>
     </div>
     <div class="d-flex gap-2 flex-wrap">
+        <partial name="_BotoesExportar" model="@("/RelatoriosFinanceiros/Fluxo")" />
         <a asp-controller="Financeiro" asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-grid me-1"></i> Visão geral</a>
         <a asp-controller="ContasBancarias" asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-bank me-1"></i> Contas</a>
     </div>

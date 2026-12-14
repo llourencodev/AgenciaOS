@@ -1,0 +1,133 @@
+@* Mostra uma TabelaRelatorio (a mesma estrutura que vira Excel/PDF), com paginação de 100 linhas. *@
+@model AgenciaOS.Services.Financeiro.TabelaRelatorio
+@using AgenciaOS.Services.Financeiro
+@{
+    var pt = DataFinanceira.PtBr;
+    var porPagina = AgenciaOS.Controllers.RelatoriosFinanceirosController.PorPagina;
+    var total = Model.Linhas.Count;
+    var paginas = Math.Max(1, (int)Math.Ceiling(total / (double)porPagina));
+    var pagina = Math.Clamp(ViewData["Pagina"] as int? ?? 1, 1, paginas);
+    string Link(int p)
+    {
+        var q = Context.Request.Query.Where(x => !x.Key.Equals("pagina", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(x => x.Value.Select(v => $"{Uri.EscapeDataString(x.Key)}={Uri.EscapeDataString(v ?? "")}"))
+            .Append("pagina=" + p);
+        return Context.Request.Path + "?" + string.Join("&", q);
+    }
+}
+@functions {
+    static bool Numerica(TipoColuna t) => t is TipoColuna.Moeda or TipoColuna.Numero or TipoColuna.Percentual;
+    static string Celula(object? v, TipoColuna t) => v switch
+    {
+        null => "",
+        decimal d when t == TipoColuna.Moeda => Dinheiro.Formatar(d),
+        decimal d when t == TipoColuna.Percentual => d.ToString("0.#", DataFinanceira.PtBr) + "%",
+        decimal d => d.ToString("#,##0.##", DataFinanceira.PtBr),
+        int n => n.ToString("#,##0", DataFinanceira.PtBr),
+        DateTime dt => dt.ToString("dd/MM/yyyy"),
+        bool b => b ? "Sim" : "Não",
+        _ => v.ToString() ?? ""
+    };
+    static string Classe(object? v) => v is decimal d && d < 0 ? "text-danger" : "";
+    static string ClasseLinha(EstiloLinha e) => e switch
+    {
+        EstiloLinha.Grupo => "fw-700 table-light",
+        EstiloLinha.Subtotal => "fw-800",
+        EstiloLinha.Secundaria => "text-muted text-decoration-line-through",
+        _ => ""
+    };
+}
+
+@if (Model.Resumos.Count > 0)
+{
+    <div class="row g-3 mb-3">
+        @foreach (var r in Model.Resumos)
+        {
+            <div class="col-lg-@(Model.Resumos.Count == 1 ? "8" : "6")">
+                <div class="card h-100">
+                    <div class="card-header py-2"><span class="fw-700 text-sm">@r.Titulo</span></div>
+                    <div class="table-responsive">
+                        <table class="table table-sm mb-0 align-middle text-sm relatorio-tabela">
+                            <thead><tr>@foreach (var c in r.Colunas) { <th class="@(Numerica(c.Tipo) ? "text-end" : "")">@c.Titulo</th> }</tr></thead>
+                            <tbody>
+                                @foreach (var (vals, estilo) in r.Linhas)
+                                {
+                                    <tr class="@ClasseLinha(estilo)">
+                                        @for (var i = 0; i < r.Colunas.Count; i++)
+                                        {
+                                            var v = i < vals.Length ? vals[i] : null;
+                                            <td class="@(Numerica(r.Colunas[i].Tipo) ? "text-end text-nowrap" : "") @Classe(v)">@Celula(v, r.Colunas[i].Tipo)</td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                            @if (r.Totais != null)
+                            {
+                                <tfoot><tr class="fw-800">
+                                    @for (var i = 0; i < r.Colunas.Count; i++)
+                                    {
+                                        <td class="@(Numerica(r.Colunas[i].Tipo) ? "text-end text-nowrap" : "") @Classe(r.Totais[i])">@Celula(r.Totais[i], r.Colunas[i].Tipo)</td>
+                                    }
+                                </tr></tfoot>
+                            }
+                        </table>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center py-2 flex-wrap gap-2">
+        <span class="fw-700 text-sm">@Model.Titulo<span class="text-muted fw-500"> · @total.ToString("N0", pt) @(total == 1 ? "linha" : "linhas")</span></span>
+        @if (paginas > 1) { <span class="text-xs text-muted">Página @pagina de @paginas · o Excel e o PDF trazem todas as linhas</span> }
+    </div>
+    @if (total == 0)
+    {
+        <div class="empty-state py-5 text-center text-muted"><i class="bi bi-inbox fs-2 d-block mb-2"></i>Nada encontrado com esses filtros.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover table-sm mb-0 align-middle text-sm relatorio-tabela">
+                <thead>
+                    <tr>@foreach (var c in Model.Colunas) { <th class="@(Numerica(c.Tipo) ? "text-end" : "") text-nowrap">@c.Titulo</th> }</tr>
+                </thead>
+                <tbody>
+                    @foreach (var (vals, estilo) in Model.Linhas.Skip((pagina - 1) * porPagina).Take(porPagina))
+                    {
+                        <tr class="@ClasseLinha(estilo)">
+                            @for (var i = 0; i < Model.Colunas.Count; i++)
+                            {
+                                var v = i < vals.Length ? vals[i] : null;
+                                var tipo = Model.Colunas[i].Tipo;
+                                <td class="@(Numerica(tipo) || tipo == TipoColuna.Data ? "text-nowrap" : "") @(Numerica(tipo) ? "text-end" : "") @Classe(v)">@Celula(v, tipo)</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+                @if (Model.Totais != null)
+                {
+                    <tfoot>
+                        <tr class="fw-800 table-light">
+                            @for (var i = 0; i < Model.Colunas.Count; i++)
+                            {
+                                <td class="@(Numerica(Model.Colunas[i].Tipo) ? "text-end text-nowrap" : "") @Classe(Model.Totais[i])">@Celula(Model.Totais[i], Model.Colunas[i].Tipo)</td>
+                            }
+                        </tr>
+                    </tfoot>
+                }
+            </table>
+        </div>
+    }
+    @if (paginas > 1)
+    {
+        <div class="card-footer d-flex justify-content-center gap-2 py-2">
+            <a class="btn btn-sm btn-outline-secondary @(pagina <= 1 ? "disabled" : "")" href="@Link(pagina - 1)"><i class="bi bi-chevron-left"></i> Anterior</a>
+            <span class="text-sm align-self-center">@pagina / @paginas</span>
+            <a class="btn btn-sm btn-outline-secondary @(pagina >= paginas ? "disabled" : "")" href="@Link(pagina + 1)">Próxima <i class="bi bi-chevron-right"></i></a>
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(Model.Rodape)) { <div class="card-footer text-xs text-muted">@Model.Rodape</div> }
+</div>

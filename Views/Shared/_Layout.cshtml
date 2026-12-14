@@ -192,7 +192,7 @@
                             <span class="nav-icon ni-blue"><i class="bi bi-pie-chart-fill"></i></span>
                             <span class="nav-label">Rentabilidade</span>
                         </a>
-                        <a asp-controller="Financeiro" asp-action="Relatorio" class="nav-link-item @(FinAtivo("Relatorio")?"active":"")">
+                        <a asp-controller="RelatoriosFinanceiros" asp-action="Index" class="nav-link-item @(FinAtivo("Relatorio") || ctrl=="RelatoriosFinanceiros" ?"active":"")">
                             <span class="nav-icon ni-indigo"><i class="bi bi-file-earmark-bar-graph-fill"></i></span>
                             <span class="nav-label">Relatórios financeiros</span>
                         </a>

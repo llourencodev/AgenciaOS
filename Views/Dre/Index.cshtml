@@ -29,7 +29,10 @@
         <h1><i class="bi bi-table me-2 text-primary"></i>DRE gerencial</h1>
         <p>@(caixa ? "Regime de caixa: pela data em que o dinheiro entrou ou saiu" : "Regime de competência: pelo mês a que a receita ou despesa pertence") · @Model.Meses[0].ToString("MM/yyyy") a @Model.Meses[^1].ToString("MM/yyyy") · valores em R$, despesas entre parênteses</p>
     </div>
-    <a asp-controller="Financeiro" asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-grid me-1"></i> Visão geral</a>
+    <div class="d-flex gap-2 align-items-center">
+        <partial name="_BotoesExportar" model="@("/RelatoriosFinanceiros/Dre")" />
+        <a asp-controller="Financeiro" asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-grid me-1"></i> Visão geral</a>
+    </div>
 </div>
 
 <form method="get" asp-action="Index" class="filter-bar">

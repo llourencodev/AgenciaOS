@@ -21,6 +21,7 @@
         <p>@TextosFinanceiro.TipoConta(c.Tipo) @(c.Instituicao != null ? "· " + c.Instituicao : "") @(c.AgenciaNumero != null ? $"· ag. {c.AgenciaNumero}" : "") @(c.NumeroConta != null ? $"· conta {c.NumeroConta}" : "")</p>
     </div>
     <div class="d-flex gap-2 flex-wrap">
+        <partial name="_BotoesExportar" model="@($"/RelatoriosFinanceiros/Extrato?id={c.Id}&de={Model.De:yyyy-MM-dd}&ate={Model.Ate:yyyy-MM-dd}")" />
         <a asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Voltar</a>
         @if (c.Ativa && perms.Contains(PermissoesFinanceiras.Baixar))
         {

@@ -1,0 +1,20 @@
+@* Botões "Excel" e "PDF" que exportam o relatório com os mesmos filtros da página atual.
+   Modelo: a URL de exportação (pode já ter "?id=..."). Só aparecem com a permissão Relatórios. *@
+@model string
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@inject AcessoFinanceiro Acesso
+@{
+    var perms = await Acesso.PermissoesAsync(User);
+    if (!perms.Contains(PermissoesFinanceiras.Relatorios)) { return; }
+    var ignorar = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "formato", "pagina" };
+    var partes = Context.Request.Query
+        .Where(q => !ignorar.Contains(q.Key) && !Model.Contains("?" + q.Key + "=", StringComparison.OrdinalIgnoreCase) && !Model.Contains("&" + q.Key + "=", StringComparison.OrdinalIgnoreCase))
+        .SelectMany(q => q.Value.Select(v => $"{Uri.EscapeDataString(q.Key)}={Uri.EscapeDataString(v ?? "")}"))
+        .ToList();
+    string Url(string formato) => Model + (Model.Contains('?') ? "&" : "?") + string.Join("&", partes.Append("formato=" + formato));
+}
+<div class="btn-group btn-group-sm exportar" role="group" aria-label="Exportar">
+    <a href="@Url("xlsx")" class="btn btn-outline-success" title="Baixar em Excel com os filtros atuais"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+    <a href="@Url("pdf")" class="btn btn-outline-danger" title="Baixar em PDF com os filtros atuais"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
+</div>

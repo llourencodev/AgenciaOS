@@ -27,9 +27,12 @@
             }
         </p>
     </div>
+    <div class="d-flex gap-2 align-items-center flex-wrap">
+    <partial name="_BotoesExportar" model="@($"/RelatoriosFinanceiros/Rentabilidade?visao={Model.Visao}")" />
     <div class="btn-group" role="group" aria-label="Visão">
         <a asp-action="Index" asp-route-visao="clientes" class="btn @(clientes ? "btn-primary" : "btn-outline-secondary")">Clientes</a>
         <a asp-action="Index" asp-route-visao="orcamentos" class="btn @(!clientes ? "btn-primary" : "btn-outline-secondary")">Projetos e campanhas</a>
+    </div>
     </div>
 </div>
 

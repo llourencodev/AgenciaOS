@@ -1,0 +1,53 @@
+@model AgenciaOS.Services.Financeiro.TabelaRelatorio
+@using AgenciaOS.Models
+@using AgenciaOS.Services.Financeiro
+@{
+    ViewData["Title"] = Model.Titulo;
+    var f = (RelatoriosFinanceirosService.FiltroLiquidacoes)ViewData["Filtro"]!;
+    var clientes = ViewData["Clientes"] as List<Cliente> ?? [];
+    var contas = ViewData["Contas"] as List<ContaBancaria> ?? [];
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-cash-coin me-2 text-primary"></i>@Model.Titulo</h1>
+        <p>@Model.Subtitulo · regime de caixa</p>
+    </div>
+    <div class="d-flex gap-2 align-items-center">
+        <a asp-action="Index" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Relatórios</a>
+        <partial name="_BotoesExportar" model="@("/RelatoriosFinanceiros/Liquidacoes")" />
+    </div>
+</div>
+
+<form method="get" class="filter-bar flex-wrap align-items-end">
+    <div><label class="form-label text-xs mb-1">De</label><input type="date" name="De" value="@f.De?.ToString("yyyy-MM-dd")" class="form-control form-control-sm" /></div>
+    <div><label class="form-label text-xs mb-1">Até</label><input type="date" name="Ate" value="@f.Ate?.ToString("yyyy-MM-dd")" class="form-control form-control-sm" /></div>
+    <div>
+        <label class="form-label text-xs mb-1">Tipo</label>
+        <select name="Tipo" class="form-select form-select-sm">
+            <option value="">Recebimentos e pagamentos</option>
+            <option value="Entrada" selected="@(f.Tipo == TipoFinanceiro.Entrada)">Só recebimentos</option>
+            <option value="Saida" selected="@(f.Tipo == TipoFinanceiro.Saida)">Só pagamentos</option>
+        </select>
+    </div>
+    <div>
+        <label class="form-label text-xs mb-1">Conta</label>
+        <select name="ContaBancariaId" class="form-select form-select-sm" style="max-width:200px;">
+            <option value="">Todas</option>
+            @foreach (var c in contas) { <option value="@c.Id" selected="@(f.ContaBancariaId == c.Id)">@c.Nome</option> }
+        </select>
+    </div>
+    <div>
+        <label class="form-label text-xs mb-1">Cliente</label>
+        <select name="ClienteId" class="form-select form-select-sm" style="max-width:200px;">
+            <option value="">Todos</option>
+            @foreach (var c in clientes) { <option value="@c.Id" selected="@(f.ClienteId == c.Id)">@c.NomeEmpresa</option> }
+        </select>
+    </div>
+    <div class="form-check mb-1">
+        <input class="form-check-input" type="checkbox" name="IncluirEstornadas" value="true" id="estornadas" checked="@f.IncluirEstornadas" />
+        <label class="form-check-label text-sm" for="estornadas">Mostrar estornados</label>
+    </div>
+    <button class="btn btn-primary btn-sm px-3"><i class="bi bi-funnel me-1"></i>Aplicar</button>
+</form>
+
+<partial name="_Tabela" model="Model" />

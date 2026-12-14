@@ -1,0 +1,59 @@
+@model AgenciaOS.Services.Financeiro.IntegridadeFinanceiraService.Resultado
+@using AgenciaOS.Services.Financeiro
+@{
+    ViewData["Title"] = "Integridade do financeiro";
+    var brasilia = TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo");
+}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-shield-check me-2 text-primary"></i>Integridade do financeiro</h1>
+        <p>Conferência feita em @TimeZoneInfo.ConvertTimeFromUtc(Model.GeradoEm, brasilia).ToString("dd/MM/yyyy HH:mm"). Só lê os dados: nada é alterado automaticamente.</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a asp-action="Index" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Relatórios</a>
+        <a asp-action="Integridade" class="btn btn-sm btn-primary"><i class="bi bi-arrow-clockwise me-1"></i>Conferir de novo</a>
+    </div>
+</div>
+
+<div class="alert @(Model.Ok ? (Model.Avisos == 0 ? "alert-success" : "alert-info") : "alert-danger") d-flex align-items-center gap-2">
+    <i class="bi bi-@(Model.Ok ? "check-circle-fill" : "x-octagon-fill") fs-5"></i>
+    <div>
+        @if (Model.Ok && Model.Avisos == 0) { <text>Tudo confere: saldos, pagamentos, extratos e comissões estão consistentes.</text> }
+        else if (Model.Ok) { <text>Nenhum erro encontrado. Há @Model.Avisos aviso(s) para revisar.</text> }
+        else { <text>Encontramos @Model.Erros problema(s) que afetam os números@(Model.Avisos > 0 ? $" e {Model.Avisos} aviso(s)" : ""). Veja abaixo.</text> }
+    </div>
+</div>
+
+<div class="d-flex flex-column gap-3">
+    @foreach (var v in Model.Verificacoes)
+    {
+        var classe = v.Ok ? "text-success" : v.Gravidade == IntegridadeFinanceiraService.Gravidade.Erro ? "text-danger" : "text-warning";
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center py-2">
+                <span class="fw-700 text-sm"><i class="bi bi-@(v.Ok ? "check-circle-fill" : v.Gravidade == IntegridadeFinanceiraService.Gravidade.Erro ? "x-circle-fill" : "exclamation-circle-fill") me-2 @classe"></i>@v.Nome</span>
+                <span class="text-sm @classe fw-600">@(v.Ok ? "OK" : $"{v.Total} ocorrência(s)")</span>
+            </div>
+            <div class="card-body py-2">
+                <p class="text-xs text-muted mb-@(v.Ok ? "0" : "2")">@v.Explicacao</p>
+                @if (!v.Ok)
+                {
+                    <ul class="list-unstyled mb-0 text-sm">
+                        @foreach (var o in v.Ocorrencias)
+                        {
+                            <li class="py-1 border-top d-flex justify-content-between gap-3">
+                                <span>
+                                    @if (o.Controller == "Financeiro" && o.Id != null) { <a asp-controller="Financeiro" asp-action="Detalhes" asp-route-id="@o.Id">@o.Descricao</a> }
+                                    else if (o.Controller == "ContasBancarias" && o.Id != null) { <a asp-controller="ContasBancarias" asp-action="Detalhes" asp-route-id="@o.Id">@o.Descricao</a> }
+                                    else if (o.Controller != null) { <a asp-controller="@o.Controller" asp-action="Index">@o.Descricao</a> }
+                                    else { @o.Descricao }
+                                </span>
+                                <span class="text-muted text-end">@o.Detalhe</span>
+                            </li>
+                        }
+                    </ul>
+                    @if (v.Total > v.Ocorrencias.Count) { <div class="text-xs text-muted mt-1">Mostrando @v.Ocorrencias.Count de @v.Total.</div> }
+                }
+            </div>
+        </div>
+    }
+</div>
